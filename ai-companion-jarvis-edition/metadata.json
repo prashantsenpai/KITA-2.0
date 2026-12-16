@@ -1,0 +1,12 @@
+{
+  "name": "AI Companion – JARVIS Edition",
+  "description": "3D Marin Kitagawa AI companion with Gemini Live voice, camera & screen vision, Python desktop control, browser automation, file management, code/error explanation, and compact desktop corner mode.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone",
+    "display-capture"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

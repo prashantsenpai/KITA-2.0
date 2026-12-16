@@ -1,0 +1,11 @@
+# Optional enhanced desktop automation & browser control packages.
+# The agent starts with Python 3 standard library alone for website opening,
+# file management, memory, and local API serving; install these for full
+# mouse/keyboard, screen capture, clipboard, and Playwright browser automation.
+pyautogui>=0.9.54
+pynput>=1.7.7
+mss>=9.0.1
+pillow>=10.0.0
+pyperclip>=1.9.0
+playwright>=1.48.0
+pywebview>=5.0
