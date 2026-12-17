@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Camera, Cpu, Send, X } from "lucide-react";
+import { Camera, Cpu, ExternalLink, Send, X } from "lucide-react";
 import type { ChatMessage } from "../types";
 
 interface ChatDrawerProps {
@@ -51,7 +51,7 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
       <div className="flex items-center justify-between px-5 py-3.5 border-b border-stone-200/80 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <img
-            src="/assets/aistudio/WhatsApp_Image_2026-12-15_at_11.21.12_PM_dede53a9.jpeg"
+            src="assets/aistudio/WhatsApp_Image_2026-12-15_at_11.21.12_PM_dede53a9.jpeg"
             alt="Marin Kitagawa"
             className="w-9 h-9 rounded-full object-cover border border-rose-200 shrink-0"
           />
@@ -114,10 +114,25 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
                     </div>
                   )}
                   <p className="whitespace-pre-wrap">{msg.text}</p>
-                  {msg.jarvisActionLabel && (
-                    <div className="mt-2 pt-1.5 border-t border-stone-200/70 flex items-center gap-1.5 text-[11px] text-rose-700 font-medium">
-                      <Cpu className="w-3 h-3 shrink-0" />
-                      <span className="truncate">{msg.jarvisActionLabel}</span>
+                  {(msg.jarvisActionLabel || msg.jarvisActionUrl) && (
+                    <div className="mt-2 pt-1.5 border-t border-stone-200/70 flex items-center justify-between gap-2 text-[11px] text-rose-700 font-medium">
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <Cpu className="w-3 h-3 shrink-0" />
+                        <span className="truncate">
+                          {msg.jarvisActionLabel || "Website ready"}
+                        </span>
+                      </span>
+                      {msg.jarvisActionUrl && (
+                        <a
+                          href={msg.jarvisActionUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors"
+                        >
+                          <span>Open link</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
                     </div>
                   )}
                 </div>

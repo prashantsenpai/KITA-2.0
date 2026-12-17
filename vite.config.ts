@@ -48,7 +48,7 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 30 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//, /^\/ws\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/ws\//, /^\/jarvis(?:\/|$)/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -99,6 +99,11 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          const jarvisDist = path.resolve(__dirname, 'ai-companion-jarvis-edition/dist');
+          const targetJarvisDist = path.resolve(distDir, 'jarvis');
+          if (fs.existsSync(distDir) && fs.existsSync(jarvisDist)) {
+            fs.cpSync(jarvisDist, targetJarvisDist, {recursive: true, force: true});
           }
         },
       },

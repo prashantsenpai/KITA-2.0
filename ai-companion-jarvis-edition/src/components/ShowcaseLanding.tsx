@@ -27,6 +27,7 @@ import {
 import { usePWAInstall } from "../hooks/usePWAInstall";
 import {
   DEFAULT_HOSTED_BACKEND_URL,
+  getJarvisRoutePrefix,
   isStaticFrontendHost,
   resolveBackendBaseUrl,
 } from "../utils/backendUrl";
@@ -158,23 +159,26 @@ export const ShowcaseLanding: React.FC<ShowcaseLandingProps> = ({
 
   const isStaticPagesHost = isStaticFrontendHost();
   const activeBackendOrigin = resolveBackendBaseUrl();
+  const routePrefix = getJarvisRoutePrefix();
 
   const shareableBaseUrl = useMemo(() => {
     if (typeof window !== "undefined") {
       if (isStaticPagesHost) {
-        return activeBackendOrigin || DEFAULT_HOSTED_BACKEND_URL;
+        const origin = activeBackendOrigin || DEFAULT_HOSTED_BACKEND_URL;
+        return `${origin}${routePrefix}`;
       }
       const origin = window.location.origin;
-      if (origin.includes("https://ais-dev-")) {
-        return origin.replace("https://ais-dev-", "https://ais-pre-");
-      }
-      return origin;
+      const base = origin.includes("https://ais-dev-")
+        ? origin.replace("https://ais-dev-", "https://ais-pre-")
+        : origin;
+      return `${base}${routePrefix}`;
     }
-    return DEFAULT_HOSTED_BACKEND_URL;
-  }, [activeBackendOrigin, isStaticPagesHost]);
+    return `${DEFAULT_HOSTED_BACKEND_URL}${routePrefix}`;
+  }, [activeBackendOrigin, isStaticPagesHost, routePrefix]);
 
   const downloadApiOrigin =
-    activeBackendOrigin || (isStaticPagesHost ? DEFAULT_HOSTED_BACKEND_URL : "");
+    (activeBackendOrigin || (isStaticPagesHost ? DEFAULT_HOSTED_BACKEND_URL : "")) +
+    routePrefix;
 
   const jarvisKitZipUrl = useMemo(
     () =>

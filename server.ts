@@ -6,6 +6,7 @@ import { fileURLToPath } from "url";
 import { WebSocketServer, WebSocket } from "ws";
 import { buildAndroidStudioProjectZip } from "./server/androidZip.ts";
 import { buildWindowsAppZip } from "./server/windowsZip.ts";
+import { registerJarvisBackend } from "./ai-companion-jarvis-edition/server/jarvisBackend.ts";
 import {
   type FunctionDeclaration,
   GoogleGenAI,
@@ -564,6 +565,13 @@ async function startServer() {
     }
   });
 
+  const jarvisBackend = registerJarvisBackend(app, {
+    apiPrefix: "/jarvis",
+    projectRoot: path.resolve(__dirname, "ai-companion-jarvis-edition"),
+    workspaceDir: path.resolve(__dirname, "ai-companion-jarvis-edition", "jarvis_workspace"),
+    distDir: path.resolve(__dirname, "ai-companion-jarvis-edition", "dist"),
+  });
+
   const httpServer = createServer(app);
   const wss = new WebSocketServer({ noServer: true });
 
@@ -572,6 +580,10 @@ async function startServer() {
     if (pathname === "/ws/live") {
       wss.handleUpgrade(req, socket, head, (ws) => {
         wss.emit("connection", ws, req);
+      });
+    } else if (pathname === jarvisBackend.wsPath) {
+      jarvisBackend.wss.handleUpgrade(req, socket, head, (ws) => {
+        jarvisBackend.wss.emit("connection", ws, req);
       });
     }
   });

@@ -131,6 +131,7 @@ export function useMarinLive({
   const inputTranscriptBufRef = useRef("");
   const outputTranscriptBufRef = useRef("");
   const turnsSinceExtractRef = useRef(0);
+  const lastJarvisActionRef = useRef<{ label: string; url?: string } | null>(null);
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -228,12 +229,16 @@ export function useMarinLive({
         if (marinGesture) {
           triggerGesture(marinGesture, detected, 3400);
         }
+        const pendingAction = lastJarvisActionRef.current;
+        lastJarvisActionRef.current = null;
         onAddMessage({
           id: `m-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           role: "marin",
           text,
           timestamp: Date.now(),
           emotion: detected,
+          jarvisActionLabel: pendingAction?.label,
+          jarvisActionUrl: pendingAction?.url,
         });
 
         turnsSinceExtractRef.current += 1;
@@ -587,6 +592,10 @@ export function useMarinLive({
                 params: args,
                 goal: `${msg.name}`,
               });
+              lastJarvisActionRef.current = {
+                label: String(toolResult.summary || msg.name.replace(/_/g, " ")),
+                url: typeof toolResult.url === "string" ? toolResult.url : undefined,
+              };
             }
 
             if (ws.readyState === WebSocket.OPEN) {
@@ -1203,11 +1212,15 @@ export function useMarinLive({
         }
 
         let jarvisActionLabel: string | undefined;
+        let jarvisActionUrl: string | undefined;
         if (data.jarvisAction && onExecuteJarvisToolRef.current) {
           const actionRes = await onExecuteJarvisToolRef.current(data.jarvisAction);
           jarvisActionLabel = String(
             actionRes.summary || data.jarvisAction.actionType.replace(/_/g, " ")
           );
+          if (typeof actionRes.url === "string") {
+            jarvisActionUrl = actionRes.url;
+          }
         }
 
         const nextEmotion = data.emotion || detectEmotionFromText(data.reply || "");
@@ -1231,6 +1244,7 @@ export function useMarinLive({
           timestamp: Date.now(),
           emotion: nextEmotion,
           jarvisActionLabel,
+          jarvisActionUrl,
         });
 
         if (settingsRef.current.memoryEnabled && data.memoryFact?.trim()) {

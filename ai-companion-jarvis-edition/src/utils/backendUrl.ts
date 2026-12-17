@@ -88,23 +88,37 @@ export function resolveBackendBaseUrl(options?: {
   return "";
 }
 
-export function apiUrl(path: string): string {
+export function resolveJarvisSubpathPrefix(pathname?: string): string {
+  const target =
+    pathname ??
+    (typeof window !== "undefined" ? window.location.pathname : "");
+  return /(^|\/)jarvis(\/|$)/i.test(target) ? "/jarvis" : "";
+}
+
+export function getJarvisRoutePrefix(): string {
+  return resolveJarvisSubpathPrefix();
+}
+
+export function apiUrl(path: string, pathname?: string): string {
   const cleanPath = path.startsWith("/") ? path : `/${path}`;
   const base = resolveBackendBaseUrl();
-  return base ? `${base}${cleanPath}` : cleanPath;
+  const prefix = resolveJarvisSubpathPrefix(pathname);
+  const effectivePath =
+    prefix && !cleanPath.startsWith(`${prefix}/`) ? `${prefix}${cleanPath}` : cleanPath;
+  return base ? `${base}${effectivePath}` : effectivePath;
 }
 
 export function liveWsUrl(
   baseOverride?: string,
-  loc: { protocol?: string; host?: string } | undefined = typeof window !== "undefined"
-    ? window.location
-    : undefined
+  loc: { protocol?: string; host?: string; pathname?: string } | undefined =
+    typeof window !== "undefined" ? window.location : undefined
 ): string {
   const base = baseOverride !== undefined ? baseOverride : resolveBackendBaseUrl();
+  const prefix = resolveJarvisSubpathPrefix(loc?.pathname);
   if (base) {
     const wsBase = base.replace(/^https:\/\//i, "wss://").replace(/^http:\/\//i, "ws://");
-    return `${wsBase}/ws/live`;
+    return `${wsBase}${prefix}/ws/live`;
   }
   const wsProto = loc?.protocol === "https:" ? "wss:" : "ws:";
-  return `${wsProto}//${loc?.host || "localhost:3000"}/ws/live`;
+  return `${wsProto}//${loc?.host || "localhost:3000"}${prefix}/ws/live`;
 }

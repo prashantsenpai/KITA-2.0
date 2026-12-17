@@ -38,6 +38,7 @@ export interface ChatMessage {
   emotion?: AvatarEmotion;
   hasImage?: boolean;
   jarvisActionLabel?: string;
+  jarvisActionUrl?: string;
 }
 
 export interface MemoryNote {
