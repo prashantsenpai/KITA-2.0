@@ -7,9 +7,9 @@ import { WebSocketServer, WebSocket } from "ws";
 import { buildAndroidStudioProjectZip } from "./server/androidZip.ts";
 import { buildWindowsAppZip } from "./server/windowsZip.ts";
 import {
-  FunctionDeclaration,
+  type FunctionDeclaration,
   GoogleGenAI,
-  LiveServerMessage,
+  type LiveServerMessage,
   Modality,
   Type,
 } from "@google/genai";

@@ -9,9 +9,9 @@ import { buildWindowsAppZip } from "./server/windowsZip.ts";
 import { buildJarvisDesktopKitZip } from "./server/jarvisKitZip.ts";
 import { executeWorkspaceFileOp, listWorkspaceFiles } from "./server/jarvisWorkspace.ts";
 import {
-  FunctionDeclaration,
+  type FunctionDeclaration,
   GoogleGenAI,
-  LiveServerMessage,
+  type LiveServerMessage,
   Modality,
   Type,
 } from "@google/genai";
