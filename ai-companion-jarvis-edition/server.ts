@@ -265,7 +265,7 @@ async function startServer() {
   app.use("/api", (_req, res, next) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
     if (_req.method === "OPTIONS") {
       res.status(204).end();
       return;
@@ -289,7 +289,7 @@ async function startServer() {
     const hostHeader = req.get("host");
     const proto = req.get("x-forwarded-proto") || req.protocol || "https";
     const inferredOrigin = hostHeader ? `${proto}://${hostHeader}` : "";
-    const baseUrl = (requestedUrl || process.env.APP_URL || inferredOrigin || "http://localhost:3000").replace(
+    const baseUrl = (requestedUrl || process.env.APP_URL || inferredOrigin || "https://ais-pre-fanaylsp2cszkn2er5uwgn-603667951743.asia-east1.run.app").replace(
       /\/+$/,
       ""
     );
@@ -311,7 +311,7 @@ async function startServer() {
     const hostHeader = req.get("host");
     const proto = req.get("x-forwarded-proto") || req.protocol || "https";
     const inferredOrigin = hostHeader ? `${proto}://${hostHeader}` : "";
-    const baseUrl = (requestedUrl || process.env.APP_URL || inferredOrigin || "http://localhost:3000").replace(
+    const baseUrl = (requestedUrl || process.env.APP_URL || inferredOrigin || "https://ais-pre-fanaylsp2cszkn2er5uwgn-603667951743.asia-east1.run.app").replace(
       /\/+$/,
       ""
     );
@@ -333,7 +333,7 @@ async function startServer() {
     const hostHeader = req.get("host");
     const proto = req.get("x-forwarded-proto") || req.protocol || "https";
     const inferredOrigin = hostHeader ? `${proto}://${hostHeader}` : "";
-    const baseUrl = (requestedUrl || process.env.APP_URL || inferredOrigin || "http://localhost:3000").replace(
+    const baseUrl = (requestedUrl || process.env.APP_URL || inferredOrigin || "https://ais-pre-fanaylsp2cszkn2er5uwgn-603667951743.asia-east1.run.app").replace(
       /\/+$/,
       ""
     );

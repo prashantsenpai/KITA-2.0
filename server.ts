@@ -154,7 +154,7 @@ async function startServer() {
   app.use("/api", (_req, res, next) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
     if (_req.method === "OPTIONS") {
       res.status(204).end();
       return;
@@ -181,7 +181,7 @@ async function startServer() {
       requestedUrl ||
       process.env.APP_URL ||
       inferredOrigin ||
-      "https://ais-pre-k2agg2sd4tsv45hqpdsseq-603667951743.asia-east1.run.app"
+      "https://ais-pre-fanaylsp2cszkn2er5uwgn-603667951743.asia-east1.run.app"
     ).replace(/\/+$/, "");
 
     const targetAppUrl = `${baseUrl}/?app=1`;
@@ -208,7 +208,7 @@ async function startServer() {
       requestedUrl ||
       process.env.APP_URL ||
       inferredOrigin ||
-      "https://ais-pre-k2agg2sd4tsv45hqpdsseq-603667951743.asia-east1.run.app"
+      "https://ais-pre-fanaylsp2cszkn2er5uwgn-603667951743.asia-east1.run.app"
     ).replace(/\/+$/, "");
 
     const targetAppUrl = `${baseUrl}/?app=1`;

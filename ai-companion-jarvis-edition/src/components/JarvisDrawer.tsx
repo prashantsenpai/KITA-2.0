@@ -21,6 +21,7 @@ import type {
   JarvisTaskLogItem,
   JarvisWorkspaceFile,
 } from "../types";
+import { apiUrl } from "../utils/backendUrl";
 
 interface JarvisDrawerProps {
   open: boolean;
@@ -253,7 +254,7 @@ export const JarvisDrawer: React.FC<JarvisDrawerProps> = ({
                 </p>
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <a
-                    href="/api/download/jarvis-desktop-kit.zip"
+                    href={apiUrl("/api/download/jarvis-desktop-kit.zip")}
                     download="AI-Companion-JARVIS-Desktop-Kit.zip"
                     className="min-h-[36px] px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-medium inline-flex items-center gap-1.5"
                   >

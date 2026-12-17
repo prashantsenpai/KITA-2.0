@@ -15,6 +15,7 @@ import {
   formatAgentBaseUrl,
   normalizeSafeHttpUrl,
 } from "../utils/jarvisTools";
+import { apiUrl } from "../utils/backendUrl";
 
 const TASK_LOG_STORAGE_KEY = "jarvis_marin_task_logs_v1";
 const AGENT_OPT_IN_STORAGE_KEY = "jarvis_agent_paired_v1";
@@ -119,7 +120,7 @@ export function useJarvisDesktop({
 
   const refreshWorkspaceFiles = useCallback(async () => {
     try {
-      const res = await fetch("/api/jarvis/workspace/files");
+      const res = await fetch(apiUrl("/api/jarvis/workspace/files"));
       if (!res.ok) return;
       const data = (await res.json()) as { files?: JarvisWorkspaceFile[] };
       if (Array.isArray(data.files)) {
@@ -251,7 +252,7 @@ export function useJarvisDesktop({
           }
         }
 
-        const res = await fetch("/api/jarvis/explain-code", {
+        const res = await fetch(apiUrl("/api/jarvis/explain-code"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -428,7 +429,7 @@ export function useJarvisDesktop({
           });
           return { ok: true, summary };
         }
-        const res = await fetch("/api/jarvis/workspace/file", {
+        const res = await fetch(apiUrl("/api/jarvis/workspace/file"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: act, filePath, content }),
@@ -500,7 +501,7 @@ export function useJarvisDesktop({
       if (!cleanGoal) return null;
       setIsPlanning(true);
       try {
-        const res = await fetch("/api/jarvis/plan-task", {
+        const res = await fetch(apiUrl("/api/jarvis/plan-task"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

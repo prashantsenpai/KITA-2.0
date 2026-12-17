@@ -9,6 +9,12 @@ import type {
   MemoryNote,
 } from "../types";
 import { detectEmotionFromText, detectGestureFromText } from "../utils/emotion";
+import {
+  apiUrl,
+  isStaticFrontendHost,
+  liveWsUrl,
+  resolveBackendBaseUrl,
+} from "../utils/backendUrl";
 import type { VowelWeights } from "../avatar/MarinVrmScene";
 
 function float32To16kPcmBase64(input: Float32Array, inputSampleRate: number): string {
@@ -238,7 +244,7 @@ export function useMarinLive({
             text: m.text,
           }));
           recent.push({ role: "marin", text });
-          fetch("/api/memory/extract", {
+          fetch(apiUrl("/api/memory/extract"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -480,8 +486,7 @@ export function useMarinLive({
       await inputCtx.resume();
       inputAudioCtxRef.current = inputCtx;
 
-      const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const ws = new WebSocket(`${wsProto}//${window.location.host}/ws/live`);
+      const ws = new WebSocket(liveWsUrl());
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -627,7 +632,14 @@ export function useMarinLive({
       };
 
       ws.onerror = () => {
-        setErrorMessage("WebSocket connection to Marin failed.");
+        const backendBase = resolveBackendBaseUrl();
+        if (backendBase || isStaticFrontendHost()) {
+          setErrorMessage(
+            `Could not connect to Marin's AI server (${backendBase || window.location.origin}). Ensure your AI Studio app is Published or update AI Server URL in Settings.`
+          );
+        } else {
+          setErrorMessage("WebSocket connection to Marin failed.");
+        }
         setConnectionState("error");
         cleanupLiveResources();
       };
@@ -753,7 +765,7 @@ export function useMarinLive({
       if (visionInFlightRef.current) return;
       visionInFlightRef.current = true;
       try {
-        const res = await fetch("/api/vision-react", {
+        const res = await fetch(apiUrl("/api/vision-react"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1150,7 +1162,7 @@ export function useMarinLive({
       setIsTypingReply(true);
       if (!userGesture) setEmotion("curious");
       try {
-        const res = await fetch("/api/chat", {
+        const res = await fetch(apiUrl("/api/chat"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

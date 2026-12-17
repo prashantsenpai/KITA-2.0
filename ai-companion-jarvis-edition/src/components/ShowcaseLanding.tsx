@@ -25,6 +25,11 @@ import {
   Volume2,
 } from "lucide-react";
 import { usePWAInstall } from "../hooks/usePWAInstall";
+import {
+  DEFAULT_HOSTED_BACKEND_URL,
+  isStaticFrontendHost,
+  resolveBackendBaseUrl,
+} from "../utils/backendUrl";
 import type { AvatarEmotion, AvatarGesture } from "../types";
 import heroRoomImg from "../assets/images/cute_marin_hero_room_1797361913814.jpg";
 import devicesImg from "../assets/images/cute_devices_pastel_1797361915128.jpg";
@@ -151,30 +156,42 @@ export const ShowcaseLanding: React.FC<ShowcaseLandingProps> = ({
     [activeMoodId]
   );
 
+  const isStaticPagesHost = isStaticFrontendHost();
+  const activeBackendOrigin = resolveBackendBaseUrl();
+
   const shareableBaseUrl = useMemo(() => {
     if (typeof window !== "undefined") {
+      if (isStaticPagesHost) {
+        return activeBackendOrigin || DEFAULT_HOSTED_BACKEND_URL;
+      }
       const origin = window.location.origin;
       if (origin.includes("https://ais-dev-")) {
         return origin.replace("https://ais-dev-", "https://ais-pre-");
       }
       return origin;
     }
-    return "http://localhost:3000";
-  }, []);
+    return DEFAULT_HOSTED_BACKEND_URL;
+  }, [activeBackendOrigin, isStaticPagesHost]);
+
+  const downloadApiOrigin =
+    activeBackendOrigin || (isStaticPagesHost ? DEFAULT_HOSTED_BACKEND_URL : "");
 
   const jarvisKitZipUrl = useMemo(
-    () => `/api/download/jarvis-desktop-kit.zip?appUrl=${encodeURIComponent(shareableBaseUrl)}`,
-    [shareableBaseUrl]
+    () =>
+      `${downloadApiOrigin}/api/download/jarvis-desktop-kit.zip?appUrl=${encodeURIComponent(shareableBaseUrl)}`,
+    [downloadApiOrigin, shareableBaseUrl]
   );
 
   const windowsZipUrl = useMemo(
-    () => `/api/download/windows-app.zip?appUrl=${encodeURIComponent(shareableBaseUrl)}`,
-    [shareableBaseUrl]
+    () =>
+      `${downloadApiOrigin}/api/download/windows-app.zip?appUrl=${encodeURIComponent(shareableBaseUrl)}`,
+    [downloadApiOrigin, shareableBaseUrl]
   );
 
   const androidZipUrl = useMemo(
-    () => `/api/download/android-project.zip?appUrl=${encodeURIComponent(shareableBaseUrl)}`,
-    [shareableBaseUrl]
+    () =>
+      `${downloadApiOrigin}/api/download/android-project.zip?appUrl=${encodeURIComponent(shareableBaseUrl)}`,
+    [downloadApiOrigin, shareableBaseUrl]
   );
 
   const scrollToSection = (

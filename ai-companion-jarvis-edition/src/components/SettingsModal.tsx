@@ -8,6 +8,14 @@ import type {
   VoiceOption,
 } from "../types";
 import cuteLogoImg from "../assets/images/kita_cute_logo_1797429980785.jpg";
+import {
+  apiUrl,
+  DEFAULT_HOSTED_BACKEND_URL,
+  getCustomBackendUrl,
+  isStaticFrontendHost,
+  resolveBackendBaseUrl,
+  setCustomBackendUrl,
+} from "../utils/backendUrl";
 
 interface SettingsModalProps {
   open: boolean;
@@ -51,13 +59,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [voices, setVoices] = useState<VoiceOption[]>(FALLBACK_VOICES);
   const [loadingVoices, setLoadingVoices] = useState(false);
   const [agentTestStatus, setAgentTestStatus] = useState<string | null>(null);
+  const [backendInput, setBackendInput] = useState<string>(
+    () => getCustomBackendUrl() || resolveBackendBaseUrl() || ""
+  );
+  const [backendTestMsg, setBackendTestMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    setBackendInput(getCustomBackendUrl() || resolveBackendBaseUrl() || "");
+    setBackendTestMsg(null);
     let cancelled = false;
     setLoadingVoices(true);
-    fetch("/api/voices")
+    fetch(apiUrl("/api/voices"))
       .then((res) => (res.ok ? res.json() : {}))
       .then((data: { voices?: VoiceOption[] }) => {
         if (!cancelled && Array.isArray(data.voices) && data.voices.length > 0) {
@@ -272,7 +286,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 Test Connection
               </button>
               <a
-                href="/api/download/jarvis-desktop-kit.zip"
+                href={apiUrl("/api/download/jarvis-desktop-kit.zip")}
                 download="AI-Companion-JARVIS-Desktop-Kit.zip"
                 className="min-h-[38px] px-3.5 rounded-xl border border-stone-200 hover:bg-stone-100 text-stone-800 text-xs font-medium inline-flex items-center gap-1.5"
               >
@@ -505,6 +519,63 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
             )}
+
+            {/* AI Server URL (for GitHub Pages / downloaded apps) */}
+            <div className="pt-2 space-y-2 border-t border-stone-200/80">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-stone-700">
+                  AI Server URL {isStaticFrontendHost() ? "(GitHub Pages Bridge)" : "(Optional)"}
+                </span>
+                {getCustomBackendUrl() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomBackendUrl("");
+                      const next = resolveBackendBaseUrl();
+                      setBackendInput(next);
+                      setBackendTestMsg("Reset to default server.");
+                    }}
+                    className="text-xs text-stone-500 hover:text-stone-800"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="url"
+                  value={backendInput}
+                  onChange={(e) => setBackendInput(e.target.value)}
+                  placeholder={DEFAULT_HOSTED_BACKEND_URL}
+                  className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white border border-stone-300 text-xs text-stone-800 focus:outline-none focus:ring-2 focus:ring-rose-400"
+                  aria-label="AI Server URL"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const saved = setCustomBackendUrl(backendInput);
+                    setBackendInput(saved || resolveBackendBaseUrl());
+                    setBackendTestMsg("Checking...");
+                    try {
+                      const res = await fetch(apiUrl("/api/health"));
+                      if (res.ok) {
+                        setBackendTestMsg("Connected to Marin AI server!");
+                      } else {
+                        setBackendTestMsg(`Server responded HTTP ${res.status} (make sure AI Studio app is Published).`);
+                      }
+                    } catch {
+                      setBackendTestMsg("Unreachable. Publish the AI Studio app or check the URL.");
+                    }
+                  }}
+                  className="px-3 py-2 rounded-xl bg-stone-900 text-white text-xs font-medium hover:bg-stone-800 shrink-0"
+                >
+                  Save &amp; Test
+                </button>
+              </div>
+              {backendTestMsg && (
+                <p className="text-[11px] text-stone-600">{backendTestMsg}</p>
+              )}
+            </div>
 
             <div className="pt-2 flex flex-wrap gap-3">
               <button

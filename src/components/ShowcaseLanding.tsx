@@ -23,6 +23,11 @@ import {
   Volume2,
 } from "lucide-react";
 import { usePWAInstall } from "../hooks/usePWAInstall";
+import {
+  DEFAULT_HOSTED_BACKEND_URL,
+  isStaticFrontendHost,
+  resolveBackendBaseUrl,
+} from "../utils/backendUrl";
 import type { AvatarEmotion, AvatarGesture } from "../types";
 import heroRoomImg from "../assets/images/cute_marin_hero_room_1797361913814.jpg";
 import devicesImg from "../assets/images/cute_devices_pastel_1797361915128.jpg";
@@ -120,8 +125,7 @@ const HERO_ROOM_IMG = heroRoomImg;
 const DEVICES_IMG = devicesImg;
 const MARIN_PORTRAIT =
   "assets/aistudio/WhatsApp_Image_2026-12-15_at_11.21.12_PM_dede53a9.jpeg";
-const HOSTED_BACKEND_URL =
-  "https://ais-pre-k2agg2sd4tsv45hqpdsseq-603667951743.asia-east1.run.app";
+const HOSTED_BACKEND_URL = DEFAULT_HOSTED_BACKEND_URL;
 
 const EASE_SOFT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
@@ -150,14 +154,13 @@ export const ShowcaseLanding: React.FC<ShowcaseLandingProps> = ({
     [activeMoodId]
   );
 
-  const isStaticPagesHost =
-    typeof window !== "undefined" &&
-    window.location.hostname.endsWith("github.io");
+  const isStaticPagesHost = isStaticFrontendHost();
+  const activeBackendOrigin = resolveBackendBaseUrl();
 
   const shareableBaseUrl = useMemo(() => {
     if (typeof window !== "undefined") {
       if (isStaticPagesHost) {
-        return HOSTED_BACKEND_URL;
+        return activeBackendOrigin || HOSTED_BACKEND_URL;
       }
       const origin = window.location.origin;
       if (origin.includes("https://ais-dev-")) {
@@ -166,9 +169,9 @@ export const ShowcaseLanding: React.FC<ShowcaseLandingProps> = ({
       return origin;
     }
     return HOSTED_BACKEND_URL;
-  }, [isStaticPagesHost]);
+  }, [activeBackendOrigin, isStaticPagesHost]);
 
-  const downloadApiOrigin = isStaticPagesHost ? HOSTED_BACKEND_URL : "";
+  const downloadApiOrigin = activeBackendOrigin || (isStaticPagesHost ? HOSTED_BACKEND_URL : "");
 
   const isPrivatePreviewOrigin =
     typeof window !== "undefined" &&
