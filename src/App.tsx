@@ -84,11 +84,12 @@ function loadJson<T>(key: string, fallback: T): T {
 function loadSettings(): CompanionSettings {
   const v2 = loadJson<Partial<CompanionSettings> | null>(SETTINGS_STORAGE_KEY, null);
   if (v2) {
+    const preset = getPersonalityPreset(v2.personality);
     return {
       ...DEFAULT_SETTINGS,
       ...v2,
-      voiceName: isValidCuratedVoiceId(v2.voiceName) ? v2.voiceName! : DEFAULT_SETTINGS.voiceName,
-      personality: v2.personality || DEFAULT_SETTINGS.personality,
+      personality: preset.id,
+      voiceName: preset.recommendedVoiceId,
       sceneTheme:
         (v2.sceneTheme as string) === "room" ? "bedroom" : v2.sceneTheme || DEFAULT_SETTINGS.sceneTheme,
     };

@@ -20,7 +20,7 @@ import {
   computeFrameDeltaRatio,
   shouldTriggerPassiveScreenCheck,
 } from "../utils/screenContext";
-import { SPECIAL_MOMMY_ASMR_VOICE_ID } from "../constants/companionPresets";
+import { getVoiceAudioProfile } from "../constants/companionPresets";
 import type { VowelWeights } from "../avatar/MarinVrmScene";
 
 function float32To16kPcmBase64(input: Float32Array, inputSampleRate: number): string {
@@ -117,6 +117,9 @@ export function useMarinLive({
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const outputAudioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
+  const warmthLowRef = useRef<BiquadFilterNode | null>(null);
+  const softenHighRef = useRef<BiquadFilterNode | null>(null);
+  const activeLiveVoiceRef = useRef<string>(settings.voiceName);
   const nextStartTimeRef = useRef(0);
   const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const videoIntervalRef = useRef<number | null>(null);
@@ -421,6 +424,8 @@ export function useMarinLive({
       outputAudioCtxRef.current.close().catch(() => {});
       outputAudioCtxRef.current = null;
       analyserRef.current = null;
+      warmthLowRef.current = null;
+      softenHighRef.current = null;
     }
     if (wsRef.current) {
       const ws = wsRef.current;
@@ -471,19 +476,20 @@ export function useMarinLive({
       analyser.fftSize = 512;
       analyser.smoothingTimeConstant = 0.28;
 
-      const isAsmrVoice =
-        settingsRef.current.voiceName === SPECIAL_MOMMY_ASMR_VOICE_ID ||
-        settingsRef.current.personality === "mommy_asmr";
+      const eqProfile = getVoiceAudioProfile(
+        settingsRef.current.personality,
+        settingsRef.current.voiceName
+      );
 
       const warmthLow = outputCtx.createBiquadFilter();
       warmthLow.type = "lowshelf";
       warmthLow.frequency.value = 240;
-      warmthLow.gain.value = isAsmrVoice ? 3.2 : 1.5;
+      warmthLow.gain.value = eqProfile.lowGainDb;
 
       const softenHigh = outputCtx.createBiquadFilter();
       softenHigh.type = "highshelf";
-      softenHigh.frequency.value = isAsmrVoice ? 4600 : 5600;
-      softenHigh.gain.value = isAsmrVoice ? -3.6 : -2.8;
+      softenHigh.frequency.value = eqProfile.highFreqHz;
+      softenHigh.gain.value = eqProfile.highGainDb;
 
       analyser.connect(warmthLow);
       warmthLow.connect(softenHigh);
@@ -491,6 +497,8 @@ export function useMarinLive({
 
       outputAudioCtxRef.current = outputCtx;
       analyserRef.current = analyser;
+      warmthLowRef.current = warmthLow;
+      softenHighRef.current = softenHigh;
       nextStartTimeRef.current = 0;
       startLipSyncLoop();
 
@@ -503,6 +511,7 @@ export function useMarinLive({
       wsRef.current = ws;
 
       ws.onopen = () => {
+        activeLiveVoiceRef.current = settingsRef.current.voiceName;
         ws.send(
           JSON.stringify({
             type: "init",
@@ -536,38 +545,40 @@ export function useMarinLive({
             setMicActive(true);
             triggerGesture("wave", "happy", 2400);
 
-            // Wire mic processor once Live session is ready
-            const source = inputCtx.createMediaStreamSource(stream);
-            const processor = inputCtx.createScriptProcessor(2048, 1, 1);
-            const silentGain = inputCtx.createGain();
-            silentGain.gain.value = 0;
+            // Wire mic processor once Live session is ready (guard against double wiring on voice re-init)
+            if (!processorRef.current) {
+              const source = inputCtx.createMediaStreamSource(stream);
+              const processor = inputCtx.createScriptProcessor(2048, 1, 1);
+              const silentGain = inputCtx.createGain();
+              silentGain.gain.value = 0;
 
-            processor.onaudioprocess = (e) => {
-              if (
-                !micActiveRef.current ||
-                !wsRef.current ||
-                wsRef.current.readyState !== WebSocket.OPEN
-              ) {
-                return;
-              }
-              const channel = e.inputBuffer.getChannelData(0);
-              let sumSq = 0;
-              for (let i = 0; i < channel.length; i++) {
-                sumSq += channel[i] * channel[i];
-              }
-              const micRms = Math.sqrt(sumSq / channel.length);
-              // Suppress soft speaker bleed while Marin is talking so she doesn't reply to herself
-              if (isSpeakingRef.current && micRms < 0.018) {
-                return;
-              }
-              const base64 = float32To16kPcmBase64(channel, inputCtx.sampleRate);
-              wsRef.current.send(JSON.stringify({ type: "audio", data: base64 }));
-            };
+              processor.onaudioprocess = (e) => {
+                if (
+                  !micActiveRef.current ||
+                  !wsRef.current ||
+                  wsRef.current.readyState !== WebSocket.OPEN
+                ) {
+                  return;
+                }
+                const channel = e.inputBuffer.getChannelData(0);
+                let sumSq = 0;
+                for (let i = 0; i < channel.length; i++) {
+                  sumSq += channel[i] * channel[i];
+                }
+                const micRms = Math.sqrt(sumSq / channel.length);
+                // Suppress soft speaker bleed while Marin is talking so she doesn't reply to herself
+                if (isSpeakingRef.current && micRms < 0.018) {
+                  return;
+                }
+                const base64 = float32To16kPcmBase64(channel, inputCtx.sampleRate);
+                wsRef.current.send(JSON.stringify({ type: "audio", data: base64 }));
+              };
 
-            source.connect(processor);
-            processor.connect(silentGain);
-            silentGain.connect(inputCtx.destination);
-            processorRef.current = processor;
+              source.connect(processor);
+              processor.connect(silentGain);
+              silentGain.connect(inputCtx.destination);
+              processorRef.current = processor;
+            }
           } else if (msg.type === "avatarAction") {
             triggerGesture(
               msg.gesture || "idle",
@@ -1097,25 +1108,70 @@ export function useMarinLive({
   ]);
 
   // Sync memory/personality/settings updates mid-session if Live WS is open
+  // Re-init Gemini Live session when voiceName changes so prebuiltVoiceConfig swaps immediately
   useEffect(() => {
     const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN && connectionState === "connected") {
+    if (
+      !ws ||
+      ws.readyState !== WebSocket.OPEN ||
+      connectionStateRef.current !== "connected"
+    ) {
+      return;
+    }
+
+    const eqProfile = getVoiceAudioProfile(settings.personality, settings.voiceName);
+    if (warmthLowRef.current) {
+      warmthLowRef.current.gain.value = eqProfile.lowGainDb;
+    }
+    if (softenHighRef.current) {
+      softenHighRef.current.frequency.value = eqProfile.highFreqHz;
+      softenHighRef.current.gain.value = eqProfile.highGainDb;
+    }
+
+    if (settings.voiceName !== activeLiveVoiceRef.current) {
+      activeLiveVoiceRef.current = settings.voiceName;
+      stopOutputPlayback();
+      outputTranscriptBufRef.current = "";
+      setLiveSubtitle("");
       ws.send(
         JSON.stringify({
-          type: "contextUpdate",
-          userName: settings.userName,
-          personality: settings.personality,
+          type: "init",
           voiceName: settings.voiceName,
+          personality: settings.personality,
+          userName: settings.userName,
           memoryEnabled: settings.memoryEnabled,
           memoryNotes,
-          recentHistory: messages.slice(-8).map((m) => ({
+          recentHistory: messagesRef.current.slice(-10).map((m) => ({
             role: m.role,
             text: m.text,
           })),
         })
       );
+      return;
     }
-  }, [settings.memoryEnabled, settings.personality, settings.userName, settings.voiceName, memoryNotes]);
+
+    ws.send(
+      JSON.stringify({
+        type: "contextUpdate",
+        userName: settings.userName,
+        personality: settings.personality,
+        voiceName: settings.voiceName,
+        memoryEnabled: settings.memoryEnabled,
+        memoryNotes,
+        recentHistory: messagesRef.current.slice(-8).map((m) => ({
+          role: m.role,
+          text: m.text,
+        })),
+      })
+    );
+  }, [
+    memoryNotes,
+    settings.memoryEnabled,
+    settings.personality,
+    settings.userName,
+    settings.voiceName,
+    stopOutputPlayback,
+  ]);
 
   const stopScreenShare = useCallback(() => {
     if (screenStartTimerRef.current) {

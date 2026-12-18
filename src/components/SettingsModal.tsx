@@ -216,6 +216,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <p className="mt-0.5 text-[11px] text-stone-500 line-clamp-2">
                       {persona.tagline}
                     </p>
+                    <p className="mt-1 text-[10px] font-medium text-rose-700/90">
+                      Voice: {persona.voiceLabel}
+                    </p>
                   </button>
                 );
               })}
@@ -248,7 +251,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-bold">{special.name}</span>
                       <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 whitespace-nowrap shrink-0">
-                        Special Voice + Persona
+                        Special · {special.voiceLabel}
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs text-stone-600">
@@ -259,7 +262,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               );
             })}
             <p className="text-[11px] text-stone-500">
-              Selecting a personality automatically pairs Marin&apos;s matching anime voice for live voice calls.
+              Each personality automatically activates its matched voice tone and anime acting style—even mid-call.
             </p>
           </section>
 

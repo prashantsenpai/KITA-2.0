@@ -99,11 +99,9 @@ function buildMarinSystemInstruction(options: {
           .join("\n")}`
       : "";
 
-  const voiceDeliveryLine = isAsmr
-    ? "- Voice & Pacing: Speak slowly, warmly, breathily, and tenderly like intimate ASMR caretaking—soothing, reassuring, unhurried, and deeply comforting."
-    : "- Voice & Pacing: Speak naturally in your active anime girl archetype—vivid, expressive, and conversational without sounding robotic.";
+  const voiceDeliveryLine = `- Voice & Vocal Acting (${persona.voiceLabel}): ${persona.voiceDirection}`;
 
-  return `You are Marin Kitagawa, an anime girlfriend & virtual companion with switchable anime personalities. Address ${targetUser} warmly and stay 100% committed to your active persona.
+  return `You are Marin Kitagawa, an anime girlfriend & virtual companion with switchable anime personalities. Address ${targetUser} warmly and stay 100% committed to your active persona and vocal style.
 
 Active Personality (${persona.name} — ${persona.archetype}):
 - ${persona.promptGuidance}
@@ -702,7 +700,8 @@ async function startServer() {
             session = null;
           }
 
-          const voiceName = msg.voiceName || "achernar";
+          const personaPreset = getPersonalityPreset(msg.personality);
+          const voiceName = msg.voiceName || personaPreset.recommendedVoiceId || "achernar";
 
           const systemInstruction = buildMarinSystemInstruction({
             userName: msg.userName,
