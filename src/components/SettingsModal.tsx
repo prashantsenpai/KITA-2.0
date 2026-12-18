@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import { RotateCcw, Trash2, Upload, Volume2, X } from "lucide-react";
-import type { CompanionSettings, MemoryNote, SceneTheme, VoiceOption } from "../types";
+import { Heart, RotateCcw, Sparkles, Trash2, Upload, X } from "lucide-react";
+import type { CompanionSettings, MemoryNote, SceneTheme } from "../types";
+import { ANIME_PERSONALITIES } from "../constants/companionPresets";
 import cuteLogoImg from "../assets/images/kita_cute_logo_1797429980785.jpg";
 import {
   apiUrl,
@@ -25,14 +26,6 @@ interface SettingsModalProps {
   onResetDefaultModel: () => void;
 }
 
-const FALLBACK_VOICES: VoiceOption[] = [
-  { id: "achernar", displayName: "Achernar", description: "Soft, calm, soothing, higher pitch" },
-  { id: "leda", displayName: "Leda", description: "Youthful, cute, bubbly, higher pitch" },
-  { id: "vindemiatrix", displayName: "Vindemiatrix", description: "Gentle, mild, sweet, calming" },
-  { id: "aoede", displayName: "Aoede", description: "Breezy, light, warm & relaxed" },
-  { id: "sulafat", displayName: "Sulafat", description: "Warm, inviting, comforting" },
-];
-
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   onClose,
@@ -46,8 +39,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUploadModelFile,
   onResetDefaultModel,
 }) => {
-  const [voices, setVoices] = useState<VoiceOption[]>(FALLBACK_VOICES);
-  const [loadingVoices, setLoadingVoices] = useState(false);
   const [backendInput, setBackendInput] = useState<string>(
     () => getCustomBackendUrl() || resolveBackendBaseUrl() || ""
   );
@@ -58,25 +49,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!open) return;
     setBackendInput(getCustomBackendUrl() || resolveBackendBaseUrl() || "");
     setBackendTestMsg(null);
-    let cancelled = false;
-    setLoadingVoices(true);
-    fetch(apiUrl("/api/voices"))
-      .then((res) => (res.ok ? res.json() : {}))
-      .then((data: { voices?: VoiceOption[] }) => {
-        if (!cancelled && Array.isArray(data.voices) && data.voices.length > 0) {
-          setVoices(data.voices);
-        }
-      })
-      .catch(() => {
-        // retain fallback list
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingVoices(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
   }, [open]);
 
   if (!open) return null;
@@ -108,7 +80,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 Companion Settings
               </h2>
               <p className="text-xs text-stone-500">
-                Marin Kitagawa · Voice, scene, and memory preferences
+                Marin Kitagawa · Personality, voice, scene, and memory preferences
               </p>
             </div>
           </div>
@@ -203,51 +175,91 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </section>
 
-          {/* Voice Selection */}
+          {/* Anime Girl Personalities (10 Anime + 1 Special Mommy ASMR) */}
           <section className="space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-sm font-semibold text-stone-900">
-                Voice Persona
+              <h3 className="font-display text-sm font-semibold text-stone-900 flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-rose-600" />
+                <span>Anime Personality</span>
               </h3>
               <span className="text-xs text-stone-500">
-                {loadingVoices ? "Loading voices..." : `${voices.length} voices`}
+                10 anime styles + 1 special
               </span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-52 overflow-y-auto pr-1">
-              {voices.slice(0, 14).map((v) => {
-                const active = settings.voiceName === v.id;
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {ANIME_PERSONALITIES.filter((p) => !p.isSpecial).map((persona) => {
+                const active = settings.personality === persona.id;
                 return (
                   <button
-                    key={v.id}
+                    key={persona.id}
                     type="button"
-                    onClick={() => onUpdateSettings({ voiceName: v.id })}
-                    className={`min-h-[48px] text-left px-3.5 py-2.5 rounded-xl border transition-colors flex items-start gap-2.5 ${
+                    onClick={() =>
+                      onUpdateSettings({
+                        personality: persona.id,
+                        voiceName: persona.recommendedVoiceId,
+                      })
+                    }
+                    className={`min-h-[54px] text-left px-3.5 py-2.5 rounded-xl border transition-colors ${
                       active
                         ? "bg-rose-50 border-rose-500 text-stone-900"
                         : "bg-white border-stone-200 text-stone-700 hover:border-stone-300"
                     }`}
                   >
-                    <Volume2
-                      className={`w-4 h-4 mt-0.5 shrink-0 ${
-                        active ? "text-rose-600" : "text-stone-400"
-                      }`}
-                    />
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium truncate">
-                        {v.displayName}
-                      </div>
-                      {(v.description || v.pitch) && (
-                        <div className="text-[11px] text-stone-500 truncate">
-                          {v.description || v.pitch}
-                        </div>
-                      )}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold truncate">
+                        {persona.name}
+                      </span>
+                      <span className="text-[10px] font-medium text-stone-500 shrink-0">
+                        {persona.archetype}
+                      </span>
                     </div>
+                    <p className="mt-0.5 text-[11px] text-stone-500 line-clamp-2">
+                      {persona.tagline}
+                    </p>
                   </button>
                 );
               })}
             </div>
+
+            {ANIME_PERSONALITIES.filter((p) => p.isSpecial).map((special) => {
+              const active = settings.personality === special.id;
+              return (
+                <button
+                  key={special.id}
+                  type="button"
+                  onClick={() =>
+                    onUpdateSettings({
+                      personality: special.id,
+                      voiceName: special.recommendedVoiceId,
+                    })
+                  }
+                  className={`w-full text-left px-4 py-3 rounded-xl border transition-colors flex items-start gap-3 ${
+                    active
+                      ? "bg-amber-50 border-amber-500 text-stone-900"
+                      : "bg-[#FFFDF9] border-amber-300/80 text-stone-800 hover:border-amber-400"
+                  }`}
+                >
+                  <Heart
+                    className={`w-4 h-4 mt-0.5 shrink-0 ${
+                      active ? "text-amber-600 fill-amber-500" : "text-amber-500"
+                    }`}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold">{special.name}</span>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 whitespace-nowrap shrink-0">
+                        Special Voice + Persona
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-stone-600">
+                      {special.tagline}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
             <p className="text-[11px] text-stone-500">
-              Voice changes take effect on the next live voice call.
+              Selecting a personality automatically pairs Marin&apos;s matching anime voice for live voice calls.
             </p>
           </section>
 
@@ -338,6 +350,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   checked={settings.cameraAutoStream}
                   onChange={(e) =>
                     onUpdateSettings({ cameraAutoStream: e.target.checked })
+                  }
+                  className="w-5 h-5 accent-rose-600 rounded"
+                />
+              </label>
+
+              <label className="flex items-center justify-between min-h-[44px] cursor-pointer">
+                <div>
+                  <span className="text-sm font-medium text-stone-800 block">
+                    Auto-dock to corner when sharing screen
+                  </span>
+                  <span className="text-xs text-stone-500">
+                    Shrink Marin into a small corner window while watching tabs or code
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.autoCompactOnScreenShare}
+                  onChange={(e) =>
+                    onUpdateSettings({ autoCompactOnScreenShare: e.target.checked })
                   }
                   className="w-5 h-5 accent-rose-600 rounded"
                 />

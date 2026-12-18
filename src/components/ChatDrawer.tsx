@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Camera, Send, X } from "lucide-react";
+import { Camera, Monitor, Send, X } from "lucide-react";
 import type { ChatMessage } from "../types";
 
 interface ChatDrawerProps {
@@ -9,6 +9,7 @@ interface ChatDrawerProps {
   isTypingReply: boolean;
   isLiveConnected: boolean;
   cameraActive: boolean;
+  screenShareActive?: boolean;
   onSendMessage: (text: string) => void;
 }
 
@@ -19,6 +20,7 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
   isTypingReply,
   isLiveConnected,
   cameraActive,
+  screenShareActive = false,
   onSendMessage,
 }) => {
   const [draft, setDraft] = useState("");
@@ -52,7 +54,7 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
       <div className="flex items-center justify-between px-5 py-3.5 border-b border-stone-200/80 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <img
-            src="/assets/aistudio/WhatsApp_Image_2026-12-15_at_11.21.12_PM_dede53a9.jpeg"
+            src="assets/aistudio/WhatsApp_Image_2026-12-15_at_11.21.12_PM_dede53a9.jpeg"
             alt="Marin Kitagawa"
             className="w-9 h-9 rounded-full object-cover border border-rose-200 shrink-0"
           />
@@ -62,7 +64,11 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
             </h2>
             <p className="text-xs text-stone-500 truncate">
               {isLiveConnected ? "Voice call active" : "Text & voice ready"}
-              {cameraActive ? " · Camera visible" : ""}
+              {screenShareActive
+                ? " · Watching screen"
+                : cameraActive
+                ? " · Camera visible"
+                : ""}
             </p>
           </div>
         </div>
@@ -110,8 +116,16 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
                 >
                   {msg.hasImage && (
                     <div className="flex items-center gap-1.5 text-[11px] opacity-85 mb-1">
-                      <Camera className="w-3 h-3" />
-                      <span>Shared camera view</span>
+                      {msg.shareSource === "screen" ? (
+                        <Monitor className="w-3 h-3" />
+                      ) : (
+                        <Camera className="w-3 h-3" />
+                      )}
+                      <span>
+                        {msg.shareSource === "screen"
+                          ? "Shared screen / tab"
+                          : "Shared camera view"}
+                      </span>
                     </div>
                   )}
                   <p className="whitespace-pre-wrap">{msg.text}</p>

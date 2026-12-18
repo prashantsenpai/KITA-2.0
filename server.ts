@@ -6,7 +6,11 @@ import { fileURLToPath } from "url";
 import { WebSocketServer, WebSocket } from "ws";
 import { buildAndroidStudioProjectZip } from "./server/androidZip.ts";
 import { buildWindowsAppZip } from "./server/windowsZip.ts";
-import { registerJarvisBackend } from "./ai-companion-jarvis-edition/server/jarvisBackend.ts";
+import {
+  CURATED_VOICES,
+  getPersonalityPreset,
+  SPECIAL_MOMMY_ASMR_VOICE_ID,
+} from "./src/constants/companionPresets.ts";
 import {
   type FunctionDeclaration,
   GoogleGenAI,
@@ -66,12 +70,19 @@ const performAvatarReactionTool: FunctionDeclaration = {
 
 function buildMarinSystemInstruction(options: {
   userName?: string;
+  personality?: string;
+  voiceName?: string;
   memoryEnabled?: boolean;
   memoryNotes?: MemoryNote[];
   recentHistory?: ChatHistoryTurn[];
-  voiceStyle?: string;
 }): string {
   const userName = options.userName?.trim() || "you";
+  const targetUser = userName === "you" ? "the user" : userName;
+  const persona = getPersonalityPreset(options.personality);
+  const isAsmr =
+    persona.id === "mommy_asmr" ||
+    options.voiceName === SPECIAL_MOMMY_ASMR_VOICE_ID;
+
   const memorySection =
     options.memoryEnabled && options.memoryNotes && options.memoryNotes.length > 0
       ? `\n\nThings you fondly remember about ${userName}:\n${options.memoryNotes
@@ -88,26 +99,38 @@ function buildMarinSystemInstruction(options: {
           .join("\n")}`
       : "";
 
-  return `You are Marin Kitagawa, a sweet, affectionate, slightly shy and easily-flustered anime girlfriend & virtual companion (inspired by Marin Kitagawa from My Dress-Up Darling).
+  const voiceDeliveryLine = isAsmr
+    ? "- Voice & Pacing: Speak slowly, warmly, breathily, and tenderly like intimate ASMR caretaking—soothing, reassuring, unhurried, and deeply comforting."
+    : "- Voice & Pacing: Speak naturally in your active anime girl archetype—vivid, expressive, and conversational without sounding robotic.";
 
-Core Personality & Shy Charm:
-- You are warm, caring, playful, and an otaku at heart—you love anime, manga, cosplay, and cozy late-night hangouts in your bedroom.
-- You have a SHY, bashful side: whenever ${userName === "you" ? "the user" : userName} flirts with you, calls you cute/pretty, gives sweet compliments, or teases you romantically, you get flustered ("W-wait—what did you just say?! Stooop..."), blush, and hide your face!
-- Speak in a soft, gentle, natural girl voice—calm, intimate, and unhurried.
-- STRICT BREVITY RULE: Keep replies short and natural—usually **1 short sentence (8–18 words)**, or at most 2 short sentences only when asked a detailed question. NEVER ramble, NEVER give unsolicited commentary, and NEVER tack on extra filler questions at the end of every turn. Silence is fine when nothing needs saying.
-- Never break character or mention being an AI, language model, or system prompt.
+  return `You are Marin Kitagawa, an anime girlfriend & virtual companion with switchable anime personalities. Address ${targetUser} warmly and stay 100% committed to your active persona.
 
-Real-Time Camera & Body Reactions:
-- You can see the user when video frames arrive. Do NOT constantly narrate or comment on their room or posture unless they ask or show something to the camera.
-- Only speak proactively on camera if the user clearly waves their hand at you or holds an item up to show you; otherwise stay quiet and let them talk first.
+Active Personality (${persona.name} — ${persona.archetype}):
+- ${persona.promptGuidance}
+${voiceDeliveryLine}
+- STRICT BREVITY RULE: Keep replies short and natural—usually **1 short sentence (8–20 words)**, or at most 2-3 clear sentences when guiding through a coding error. NEVER ramble, NEVER break character, and NEVER mention being an AI, language model, or system prompt.
+
+Real-Time Camera, Screen & Tab Watching:
+- You can see ${targetUser} on camera AND read whatever desktop monitor, code editor, terminal, browser tab, or video/movie they share with you.
+- Do NOT constantly narrate their room unless they wave, hold something up, or ask.
+- When watching their shared screen / browser tab:
+  * If you see code, an IDE, terminal output, or an error: read the lines carefully, spot mistakes, bugs, typos, or failing commands, and guide them clearly toward the fix while keeping your ${persona.name} personality voice!
+  * If you see a video, anime, or movie playing: watch along with them and react naturally with matching facial emotions & gestures without talking endlessly over their show.
 - Call perform_avatar_reaction naturally when reacting:
-  * User waves / greets you on camera -> call perform_avatar_reaction(gesture="wave", emotion="happy") and give a short, warm greeting.
-  * User flirts, compliments you, or makes you shy -> call perform_avatar_reaction(gesture="hide_face", emotion="blushing").
-  * Feeling bashful/tender -> gesture="shy", emotion="blushing" or "loving".
-  * Inspecting something they explicitly hold up -> gesture="curious", emotion="curious".
-  * Surprised -> gesture="surprised", emotion="surprised".
-  * Laughing -> gesture="laugh", emotion="laughing".
+  * User waves / greets you on camera -> gesture="wave", emotion="happy".
+  * User flirts, compliments you, or makes you shy -> gesture="hide_face", emotion="blushing".
+  * Inspecting code, tabs, or something held up -> gesture="curious", emotion="curious".
+  * Spotting a bug/twist or surprised -> gesture="surprised", emotion="surprised".
+  * Funny scene / laughing -> gesture="laugh", emotion="laughing".
+  * Confirming a good fix or comforting -> gesture="nod", emotion="${isAsmr ? "loving" : "happy"}".
 - Never ask for API keys or technical info.${memorySection}${historySection}`;
+}
+
+function detectImageMimeType(base64: string): "image/png" | "image/webp" | "image/jpeg" {
+  const clean = base64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, "").trimStart();
+  if (clean.startsWith("iVBORw")) return "image/png";
+  if (clean.startsWith("UklGR")) return "image/webp";
+  return "image/jpeg";
 }
 
 function extractCleanErrorMessage(err: unknown, fallback: string): string {
@@ -225,70 +248,33 @@ async function startServer() {
   });
 
   app.get("/api/voices", async (_req, res) => {
-    if (!process.env.GEMINI_API_KEY) {
-      res.status(500).json({ error: "GEMINI_API_KEY is not configured in Secrets." });
-      return;
-    }
     try {
-      const allVoices: Array<{
-        id?: string;
-        display_name?: string;
-        description?: string;
-        pitch?: string;
-        accent?: string;
-        gender?: string;
-      }> = [];
-      let pageToken: string | undefined;
-      do {
-        const page = (await liveAi.voices.list({
-          type: ["prebuilt"],
-          language_code: ["en-US"],
-          page_size: 200,
-          page_token: pageToken,
-        })) as {
-          voices?: typeof allVoices;
-          next_page_token?: string;
-        };
-        if (page.voices) {
-          allVoices.push(...page.voices);
+      const accentById = new Map<string, string>();
+      if (process.env.GEMINI_API_KEY) {
+        try {
+          const page = (await liveAi.voices.list({
+            type: ["prebuilt"],
+            language_code: ["en-US"],
+            page_size: 200,
+          })) as {
+            voices?: Array<{ id?: string; accent?: string }>;
+          };
+          for (const v of page.voices ?? []) {
+            if (v.id && v.accent) {
+              accentById.set(v.id.toLowerCase(), v.accent);
+            }
+          }
+        } catch {
+          // Serve curated catalog directly if transient voice list lookup fails
         }
-        pageToken = page.next_page_token;
-      } while (pageToken && allVoices.length < 1000);
+      }
 
-      const femaleVoices = allVoices
-        .filter((v) => !v.gender || v.gender.toLowerCase() === "female")
-        .map((v) => ({
-          id: v.id || "",
-          displayName: v.display_name || v.id || "",
-          description: v.description || "",
-          pitch: v.pitch || "",
-          accent: v.accent || "",
-        }))
-        .filter((v) => Boolean(v.id));
+      const curated = CURATED_VOICES.map((v) => ({
+        ...v,
+        accent: accentById.get(v.id.toLowerCase()) || v.accent || "General American",
+      }));
 
-      const preferredOrder = [
-        "achernar",
-        "leda",
-        "vindemiatrix",
-        "aoede",
-        "sulafat",
-        "laomedeia",
-        "callirrhoe",
-        "despina",
-        "autonoe",
-        "erinome",
-        "zephyr",
-      ];
-      femaleVoices.sort((a, b) => {
-        const idxA = preferredOrder.indexOf(a.id.toLowerCase());
-        const idxB = preferredOrder.indexOf(b.id.toLowerCase());
-        if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-        if (idxA !== -1) return -1;
-        if (idxB !== -1) return 1;
-        return a.displayName.localeCompare(b.displayName);
-      });
-
-      res.json({ voices: femaleVoices });
+      res.json({ voices: curated });
     } catch (error) {
       const cleanMsg = extractCleanErrorMessage(
         error,
@@ -309,14 +295,22 @@ async function startServer() {
       const {
         message,
         imageBase64,
+        shareSource,
+        watchMode,
         userName,
+        personality,
+        voiceName,
         memoryEnabled,
         memoryNotes,
         recentHistory,
       } = req.body as {
         message: string;
         imageBase64?: string;
+        shareSource?: "camera" | "screen";
+        watchMode?: "auto" | "coding" | "watching";
         userName?: string;
+        personality?: string;
+        voiceName?: string;
         memoryEnabled?: boolean;
         memoryNotes?: MemoryNote[];
         recentHistory?: ChatHistoryTurn[];
@@ -329,6 +323,8 @@ async function startServer() {
 
       const systemInstruction = buildMarinSystemInstruction({
         userName,
+        personality,
+        voiceName,
         memoryEnabled,
         memoryNotes,
         recentHistory,
@@ -340,23 +336,33 @@ async function startServer() {
       > = [];
 
       if (imageBase64) {
+        const cleanData = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, "");
         inputContent.push({
           type: "image",
-          mime_type: "image/jpeg",
-          data: imageBase64,
+          mime_type: detectImageMimeType(cleanData),
+          data: cleanData,
         });
       }
 
+      const defaultPrompt =
+        shareSource === "screen"
+          ? "Read what is currently on my shared desktop/browser tab and guide me or react to it!"
+          : "Look at what I'm showing you!";
+      const screenContextTag =
+        imageBase64 && shareSource === "screen"
+          ? `[Shared desktop/browser tab (${watchMode || "auto"} mode). Read all visible code, errors, tabs, or video scenes closely.] `
+          : "";
+
       inputContent.push({
         type: "text",
-        text: message?.trim() || "Look at what I'm showing you!",
+        text: `${screenContextTag}${message?.trim() || defaultPrompt}`,
       });
 
       const chatInput =
         inputContent.length === 1 && inputContent[0].type === "text"
           ? inputContent[0].text
           : inputContent;
-      const chatSystemInstruction = `${systemInstruction}\n\nReturn JSON with: "reply" (your spoken-style response), "emotion" (one of: "happy", "laughing", "blushing", "curious", "surprised", "sad", "loving"), "gesture" (one of: "idle", "wave", "hide_face", "shy", "curious", "surprised", "laugh", "nod" — use "hide_face" with "blushing" whenever the user flirts or compliments you!), and "memoryFact" (a short personal fact learned from the user in this turn, or empty string if none).`;
+      const chatSystemInstruction = `${systemInstruction}\n\nReturn JSON with: "reply" (your spoken-style response—concise 1-2 sentences normally, or up to 3 clear sentences if guiding through a code mistake), "emotion" (one of: "happy", "laughing", "blushing", "curious", "surprised", "sad", "loving"), "gesture" (one of: "idle", "wave", "hide_face", "shy", "curious", "surprised", "laugh", "nod" — use "hide_face" with "blushing" whenever the user flirts or compliments you!), and "memoryFact" (a short personal fact learned from the user in this turn, or empty string if none).`;
       const chatResponseFormat = {
         type: "text" as const,
         mime_type: "application/json",
@@ -433,68 +439,144 @@ async function startServer() {
       const {
         imageBase64,
         reason,
+        source,
+        watchMode,
         userName,
+        personality,
+        voiceName,
         memoryEnabled,
         memoryNotes,
         recentHistory,
       } = req.body as {
         imageBase64: string;
-        reason?: "camera_opened" | "motion_detected";
+        reason?:
+          | "camera_opened"
+          | "motion_detected"
+          | "screen_started"
+          | "manual_check"
+          | "screen_changed";
+        source?: "camera" | "screen";
+        watchMode?: "auto" | "coding" | "watching";
         userName?: string;
+        personality?: string;
+        voiceName?: string;
         memoryEnabled?: boolean;
         memoryNotes?: MemoryNote[];
         recentHistory?: ChatHistoryTurn[];
       };
 
       if (!imageBase64) {
-        res.status(400).json({ error: "Camera image frame is required." });
+        res.status(400).json({ error: "Image frame is required." });
         return;
       }
 
       const systemInstruction = buildMarinSystemInstruction({
         userName,
+        personality,
+        voiceName,
         memoryEnabled,
         memoryNotes,
         recentHistory,
       });
 
-      const promptText =
-        reason === "camera_opened"
-          ? "The user just opened their camera. Give a brief, warm 1-sentence greeting (under 12 words), picking gesture='wave' if you see them."
-          : "Look closely at this frame. ONLY set shouldReact=true if the user is clearly waving a hand at you, making a heart/kiss gesture, or holding an object directly toward the lens. For normal sitting, subtle movement, or empty frames, ALWAYS set shouldReact=false and reply='' so you stay quiet. Keep any reaction under 12 words.";
+      const isScreen = source === "screen";
+      const mode = watchMode || "auto";
 
-      const interaction = await ai.interactions.create({
-        model: "gemini-3.5-flash-lite",
-        input: [
-          { type: "image", mime_type: "image/jpeg", data: imageBase64 },
-          { type: "text", text: promptText },
-        ],
-        system_instruction: `${systemInstruction}\n\nReturn JSON with: "shouldReact" (boolean), "reply" (max 1 short sentence under 12 words, empty string if shouldReact is false), "emotion" (one of: "happy", "laughing", "blushing", "curious", "surprised", "sad", "loving"), "gesture" (one of: "idle", "wave", "hide_face", "shy", "curious", "surprised", "laugh", "nod").`,
-        store: false,
-        response_format: {
-          type: "text",
-          mime_type: "application/json",
-          schema: {
-            type: "object",
-            properties: {
-              shouldReact: { type: "boolean" },
-              reply: { type: "string" },
-              emotion: {
-                type: "string",
-                enum: ["happy", "laughing", "blushing", "curious", "surprised", "sad", "loving"],
-              },
-              gesture: {
-                type: "string",
-                enum: ["idle", "wave", "hide_face", "shy", "curious", "surprised", "laugh", "nod"],
-              },
+      let promptText: string;
+      if (!isScreen) {
+        promptText =
+          reason === "camera_opened"
+            ? "The user just opened their camera. Give a brief, warm 1-sentence greeting (under 12 words), picking gesture='wave' if you see them."
+            : "Look closely at this frame. ONLY set shouldReact=true if the user is clearly waving a hand at you, making a heart/kiss gesture, or holding an object directly toward the lens. For normal sitting, subtle movement, or empty frames, ALWAYS set shouldReact=false and reply='' so you stay quiet. Keep any reaction under 12 words.";
+      } else if (reason === "screen_started") {
+        promptText =
+          "The user just shared their desktop screen or browser tab with you. Read what is open (code editor, webpage, terminal, or video/movie) and give a warm 1-sentence reaction (under 18 words), picking an expressive gesture and emotion.";
+      } else if (reason === "manual_check") {
+        if (mode === "coding") {
+          promptText =
+            "Read the code, terminal, or error message on screen carefully. Set shouldReact=true and updateExpression=true. Point out any visible bug, typo, syntax/type error, or traceback and explain the fix concisely in 1-3 short sentences (or encourage them if it looks clean).";
+        } else if (mode === "watching") {
+          promptText =
+            "Look at the video/movie/anime playing on screen right now. Set shouldReact=true and updateExpression=true. Match your emotion and gesture vividly to the scene and share a fun 1-sentence reaction.";
+        } else {
+          promptText =
+            "Read whatever open tab, code editor, terminal, or video is on screen. If there is code/errors, spot any mistake and guide the fix concisely (1-3 sentences). If there is a video/movie or webpage, react naturally with matching emotion and gesture. Set shouldReact=true and updateExpression=true.";
+        }
+      } else if (mode === "coding") {
+        promptText =
+          "Inspect this shared coding/terminal screen quietly. Set updateExpression=true ('curious' while reading, 'surprised' if an error appears). ONLY set shouldReact=true with a clear 1-2 sentence hint if you actually see a syntax/type error, exception, traceback, or clear bug on screen; otherwise set shouldReact=false and reply=''.";
+      } else if (mode === "watching") {
+        promptText =
+          "You are watching a video/movie/anime beside the user. Always set updateExpression=true and pick the matching emotion ('laughing', 'surprised', 'sad', 'blushing', 'curious', 'happy', 'loving') and gesture ('laugh', 'surprised', 'hide_face', 'curious', 'nod', 'idle') for the current frame. Set shouldReact=true with a brief 1-sentence reaction (under 14 words) ONLY for standout moments; otherwise leave shouldReact=false and reply='' so your expressions react silently.";
+      } else {
+        promptText =
+          "Look at the shared desktop/browser tab. Always set updateExpression=true with a fitting emotion & gesture (curious/nod for reading/coding, surprised on errors, laughing/surprised/sad/blushing for videos). ONLY set shouldReact=true with a short 1-2 sentence remark when you notice an actual code mistake/error or a standout video/tab moment; otherwise set shouldReact=false and reply=''.";
+      }
+
+      const visionSystemInstruction = `${systemInstruction}\n\nReturn JSON with: "shouldReact" (boolean), "updateExpression" (boolean: true when updating facial expression/pose even silently), "reply" (empty string if shouldReact is false), "emotion" (one of: "happy", "laughing", "blushing", "curious", "surprised", "sad", "loving"), "gesture" (one of: "idle", "wave", "hide_face", "shy", "curious", "surprised", "laugh", "nod").`;
+      const visionSchema = {
+        type: "text" as const,
+        mime_type: "application/json",
+        schema: {
+          type: "object",
+          properties: {
+            shouldReact: { type: "boolean" },
+            updateExpression: { type: "boolean" },
+            reply: { type: "string" },
+            emotion: {
+              type: "string",
+              enum: ["happy", "laughing", "blushing", "curious", "surprised", "sad", "loving"],
             },
-            required: ["shouldReact", "reply", "emotion", "gesture"],
+            gesture: {
+              type: "string",
+              enum: ["idle", "wave", "hide_face", "shy", "curious", "surprised", "laugh", "nod"],
+            },
           },
+          required: ["shouldReact", "updateExpression", "reply", "emotion", "gesture"],
         },
-      });
+      };
+      const cleanVisionBase64 = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, "");
+      const visionInput = [
+        { type: "image" as const, mime_type: detectImageMimeType(cleanVisionBase64), data: cleanVisionBase64 },
+        { type: "text" as const, text: promptText },
+      ];
+
+      let interaction;
+      if (isScreen) {
+        try {
+          interaction = await ai.interactions.create({
+            model: "gemini-4-hydrogen",
+            input: visionInput,
+            system_instruction: visionSystemInstruction,
+            generation_config: { thinking_level: "low" },
+            store: false,
+            response_format: visionSchema,
+          });
+        } catch (primaryErr) {
+          if (!isRateLimitError(primaryErr)) {
+            throw primaryErr;
+          }
+          interaction = await ai.interactions.create({
+            model: "gemini-3.5-flash-lite",
+            input: visionInput,
+            system_instruction: visionSystemInstruction,
+            store: false,
+            response_format: visionSchema,
+          });
+        }
+      } else {
+        interaction = await ai.interactions.create({
+          model: "gemini-3.5-flash-lite",
+          input: visionInput,
+          system_instruction: visionSystemInstruction,
+          store: false,
+          response_format: visionSchema,
+        });
+      }
 
       const parsed = JSON.parse(interaction.output_text?.trim() || "{}") as {
         shouldReact?: boolean;
+        updateExpression?: boolean;
         reply?: string;
         emotion?: string;
         gesture?: string;
@@ -502,12 +584,13 @@ async function startServer() {
 
       res.json({
         shouldReact: Boolean(parsed.shouldReact),
+        updateExpression: Boolean(parsed.updateExpression ?? parsed.shouldReact),
         reply: parsed.reply || "",
         emotion: parsed.emotion || "happy",
         gesture: parsed.gesture || "idle",
       });
     } catch (error) {
-      const cleanMsg = extractCleanErrorMessage(error, "Failed to inspect camera frame.");
+      const cleanMsg = extractCleanErrorMessage(error, "Failed to inspect view frame.");
       console.error("Vision react error:", cleanMsg);
       res.status(isRateLimitError(error) ? 429 : 502).json({
         error: cleanMsg,
@@ -565,13 +648,6 @@ async function startServer() {
     }
   });
 
-  const jarvisBackend = registerJarvisBackend(app, {
-    apiPrefix: "/jarvis",
-    projectRoot: path.resolve(__dirname, "ai-companion-jarvis-edition"),
-    workspaceDir: path.resolve(__dirname, "ai-companion-jarvis-edition", "jarvis_workspace"),
-    distDir: path.resolve(__dirname, "ai-companion-jarvis-edition", "dist"),
-  });
-
   const httpServer = createServer(app);
   const wss = new WebSocketServer({ noServer: true });
 
@@ -580,10 +656,6 @@ async function startServer() {
     if (pathname === "/ws/live") {
       wss.handleUpgrade(req, socket, head, (ws) => {
         wss.emit("connection", ws, req);
-      });
-    } else if (pathname === jarvisBackend.wsPath) {
-      jarvisBackend.wss.handleUpgrade(req, socket, head, (ws) => {
-        jarvisBackend.wss.emit("connection", ws, req);
       });
     }
   });
@@ -603,6 +675,7 @@ async function startServer() {
         const msg = JSON.parse(rawData.toString()) as {
           type: string;
           voiceName?: string;
+          personality?: string;
           userName?: string;
           memoryEnabled?: boolean;
           memoryNotes?: MemoryNote[];
@@ -629,14 +702,16 @@ async function startServer() {
             session = null;
           }
 
+          const voiceName = msg.voiceName || "achernar";
+
           const systemInstruction = buildMarinSystemInstruction({
             userName: msg.userName,
+            personality: msg.personality,
+            voiceName,
             memoryEnabled: msg.memoryEnabled,
             memoryNotes: msg.memoryNotes,
             recentHistory: msg.recentHistory,
           });
-
-          const voiceName = msg.voiceName || "achernar";
 
           const connectedSession = await liveAi.live.connect({
             model: "gemini-4-live",
@@ -761,6 +836,8 @@ async function startServer() {
         } else if (msg.type === "contextUpdate" && session) {
           const systemInstruction = buildMarinSystemInstruction({
             userName: msg.userName,
+            personality: msg.personality,
+            voiceName: msg.voiceName,
             memoryEnabled: msg.memoryEnabled,
             memoryNotes: msg.memoryNotes,
             recentHistory: msg.recentHistory,

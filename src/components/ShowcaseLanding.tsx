@@ -457,16 +457,6 @@ export const ShowcaseLanding: React.FC<ShowcaseLandingProps> = ({
                     : "Android APK Studio (.zip)"}
                 </span>
               </a>
-              <span aria-hidden="true" className="text-rose-300">
-                ·
-              </span>
-              <a
-                href="jarvis/"
-                className="inline-flex items-center gap-1.5 font-semibold text-[#E11D48] hover:text-[#BE123C] transition-colors whitespace-nowrap"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>Open JARVIS Edition</span>
-              </a>
             </motion.div>
           </div>
 

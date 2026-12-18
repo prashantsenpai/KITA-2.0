@@ -397,9 +397,9 @@ export class MarinVrmScene {
     this.controls.enableDamping = !this.isSoftwareGl;
     this.controls.dampingFactor = 0.08;
     this.controls.minDistance = 0.55;
-    this.controls.maxDistance = 3.2;
-    this.controls.maxPolarAngle = Math.PI * 0.62;
-    this.controls.minPolarAngle = Math.PI * 0.25;
+    this.controls.maxDistance = 4.2;
+    this.controls.maxPolarAngle = Math.PI * 0.72;
+    this.controls.minPolarAngle = Math.PI * 0.18;
     this.controls.enablePan = true;
     this.controls.update();
 
@@ -1054,9 +1054,9 @@ export class MarinVrmScene {
     if (headNode) {
       headNode.getWorldPosition(this.tempVec);
       this.headRestY = this.tempVec.y;
-      const focusY = this.tempVec.y - 0.14;
+      const focusY = this.tempVec.y - 0.16;
       this.controls.target.set(0, focusY, 0);
-      this.camera.position.set(0, focusY + 0.08, 1.32);
+      this.camera.position.set(0, focusY + 0.08, 1.42);
       this.lookAtTarget.position.set(0, this.headRestY, 1.65);
       this.controls.update();
       return;

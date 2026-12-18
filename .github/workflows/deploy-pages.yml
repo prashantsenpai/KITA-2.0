@@ -27,14 +27,10 @@ jobs:
           node-version: "22"
 
       - name: Install dependencies
-        run: |
-          npm install --legacy-peer-deps
-          npm --prefix ai-companion-jarvis-edition install --legacy-peer-deps
+        run: npm install --legacy-peer-deps
 
       - name: Build production bundle
-        run: |
-          npm --prefix ai-companion-jarvis-edition run build
-          npm run build
+        run: npm run build
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

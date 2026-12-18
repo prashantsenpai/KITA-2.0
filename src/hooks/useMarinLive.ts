@@ -6,6 +6,7 @@ import type {
   CompanionSettings,
   LiveConnectionState,
   MemoryNote,
+  ScreenWatchMode,
 } from "../types";
 import { detectEmotionFromText, detectGestureFromText } from "../utils/emotion";
 import {
@@ -14,6 +15,12 @@ import {
   liveWsUrl,
   resolveBackendBaseUrl,
 } from "../utils/backendUrl";
+import {
+  clampScreenCaptureSize,
+  computeFrameDeltaRatio,
+  shouldTriggerPassiveScreenCheck,
+} from "../utils/screenContext";
+import { SPECIAL_MOMMY_ASMR_VOICE_ID } from "../constants/companionPresets";
 import type { VowelWeights } from "../avatar/MarinVrmScene";
 
 function float32To16kPcmBase64(input: Float32Array, inputSampleRate: number): string {
@@ -69,6 +76,7 @@ interface UseMarinLiveOptions {
   messages: ChatMessage[];
   onAddMessage: (msg: ChatMessage) => void;
   onAddMemoryFacts: (facts: string[]) => void;
+  onScreenShareStarted?: () => void;
 }
 
 export function useMarinLive({
@@ -77,10 +85,14 @@ export function useMarinLive({
   messages,
   onAddMessage,
   onAddMemoryFacts,
+  onScreenShareStarted,
 }: UseMarinLiveOptions) {
   const [connectionState, setConnectionState] = useState<LiveConnectionState>("idle");
   const [micActive, setMicActive] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
+  const [screenShareActive, setScreenShareActive] = useState(false);
+  const [screenWatchMode, setScreenWatchMode] = useState<ScreenWatchMode>("auto");
+  const [isAnalyzingScreen, setIsAnalyzingScreen] = useState(false);
   const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isTypingReply, setIsTypingReply] = useState(false);
@@ -121,6 +133,16 @@ export function useMarinLive({
   const lipSyncRafRef = useRef(0);
   const isMountedRef = useRef(true);
 
+  const screenStreamRef = useRef<MediaStream | null>(null);
+  const screenVideoRef = useRef<HTMLVideoElement | null>(null);
+  const screenCaptureCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const screenDeltaCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const prevScreenDeltaFrameRef = useRef<Uint8ClampedArray | null>(null);
+  const lastScreenReactionRef = useRef(0);
+  const screenIntervalRef = useRef<number | null>(null);
+  const screenStartTimerRef = useRef<number | null>(null);
+  const screenInFlightRef = useRef(false);
+
   const inputTranscriptBufRef = useRef("");
   const outputTranscriptBufRef = useRef("");
   const turnsSinceExtractRef = useRef(0);
@@ -139,6 +161,12 @@ export function useMarinLive({
   connectionStateRef.current = connectionState;
   const facingModeRef = useRef(facingMode);
   facingModeRef.current = facingMode;
+  const screenShareActiveRef = useRef(screenShareActive);
+  screenShareActiveRef.current = screenShareActive;
+  const screenWatchModeRef = useRef(screenWatchMode);
+  screenWatchModeRef.current = screenWatchMode;
+  const onScreenShareStartedRef = useRef(onScreenShareStarted);
+  onScreenShareStartedRef.current = onScreenShareStarted;
 
   const triggerGesture = useCallback(
     (nextGesture: AvatarGesture, nextEmotion?: AvatarEmotion, durationMs = 3600) => {
@@ -443,15 +471,19 @@ export function useMarinLive({
       analyser.fftSize = 512;
       analyser.smoothingTimeConstant = 0.28;
 
+      const isAsmrVoice =
+        settingsRef.current.voiceName === SPECIAL_MOMMY_ASMR_VOICE_ID ||
+        settingsRef.current.personality === "mommy_asmr";
+
       const warmthLow = outputCtx.createBiquadFilter();
       warmthLow.type = "lowshelf";
       warmthLow.frequency.value = 240;
-      warmthLow.gain.value = 1.5;
+      warmthLow.gain.value = isAsmrVoice ? 3.2 : 1.5;
 
       const softenHigh = outputCtx.createBiquadFilter();
       softenHigh.type = "highshelf";
-      softenHigh.frequency.value = 5600;
-      softenHigh.gain.value = -2.8;
+      softenHigh.frequency.value = isAsmrVoice ? 4600 : 5600;
+      softenHigh.gain.value = isAsmrVoice ? -3.6 : -2.8;
 
       analyser.connect(warmthLow);
       warmthLow.connect(softenHigh);
@@ -475,6 +507,7 @@ export function useMarinLive({
           JSON.stringify({
             type: "init",
             voiceName: settingsRef.current.voiceName,
+            personality: settingsRef.current.personality,
             userName: settingsRef.current.userName,
             memoryEnabled: settingsRef.current.memoryEnabled,
             memoryNotes: memoryNotesRef.current,
@@ -715,6 +748,8 @@ export function useMarinLive({
             imageBase64: base64,
             reason,
             userName: settingsRef.current.userName,
+            personality: settingsRef.current.personality,
+            voiceName: settingsRef.current.voiceName,
             memoryEnabled: settingsRef.current.memoryEnabled,
             memoryNotes: memoryNotesRef.current,
             recentHistory: messagesRef.current.slice(-8).map((m) => ({
@@ -1013,12 +1048,15 @@ export function useMarinLive({
         ws.readyState === WebSocket.OPEN &&
         connectionStateRef.current === "connected"
       ) {
-        // Keep streaming silent 1 FPS frames for visual context without prompting speech
-        ws.send(JSON.stringify({ type: "video", data: base64 }));
+        // Prioritize shared screen frames on Live WS when desktop/tab sharing is active
+        if (!screenShareActiveRef.current) {
+          ws.send(JSON.stringify({ type: "video", data: base64 }));
+        }
 
         if (
           consecutiveWaveFramesRef.current >= 2 &&
           !isSpeakingRef.current &&
+          !screenShareActiveRef.current &&
           now - lastVisionTriggerRef.current > 25000
         ) {
           lastVisionTriggerRef.current = now;
@@ -1033,6 +1071,7 @@ export function useMarinLive({
       } else if (
         motion > 0.26 &&
         consecutiveWaveFramesRef.current >= 2 &&
+        !screenShareActiveRef.current &&
         now - lastVisionTriggerRef.current > 25000
       ) {
         lastVisionTriggerRef.current = now;
@@ -1057,7 +1096,7 @@ export function useMarinLive({
     triggerPassiveVisionReaction,
   ]);
 
-  // Sync memory/settings updates mid-session if Live WS is open
+  // Sync memory/personality/settings updates mid-session if Live WS is open
   useEffect(() => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN && connectionState === "connected") {
@@ -1065,6 +1104,8 @@ export function useMarinLive({
         JSON.stringify({
           type: "contextUpdate",
           userName: settings.userName,
+          personality: settings.personality,
+          voiceName: settings.voiceName,
           memoryEnabled: settings.memoryEnabled,
           memoryNotes,
           recentHistory: messages.slice(-8).map((m) => ({
@@ -1074,20 +1115,363 @@ export function useMarinLive({
         })
       );
     }
-  }, [settings.memoryEnabled, settings.userName, memoryNotes]);
+  }, [settings.memoryEnabled, settings.personality, settings.userName, settings.voiceName, memoryNotes]);
+
+  const stopScreenShare = useCallback(() => {
+    if (screenStartTimerRef.current) {
+      window.clearTimeout(screenStartTimerRef.current);
+      screenStartTimerRef.current = null;
+    }
+    if (screenIntervalRef.current) {
+      window.clearInterval(screenIntervalRef.current);
+      screenIntervalRef.current = null;
+    }
+    if (screenStreamRef.current) {
+      screenStreamRef.current.getTracks().forEach((track) => {
+        track.onended = null;
+        track.stop();
+      });
+      screenStreamRef.current = null;
+    }
+    if (screenVideoRef.current) {
+      screenVideoRef.current.srcObject = null;
+    }
+    prevScreenDeltaFrameRef.current = null;
+    setScreenShareActive(false);
+    setIsAnalyzingScreen(false);
+  }, []);
+
+  const captureScreenFrameBase64 = useCallback((): string | null => {
+    const video = screenVideoRef.current;
+    if (!video || video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) {
+      return null;
+    }
+    if (!screenCaptureCanvasRef.current) {
+      screenCaptureCanvasRef.current = document.createElement("canvas");
+    }
+    const canvas = screenCaptureCanvasRef.current;
+    const { width, height } = clampScreenCaptureSize(
+      video.videoWidth,
+      video.videoHeight,
+      1280
+    );
+    if (width === 0 || height === 0) return null;
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(video, 0, 0, width, height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+    return dataUrl.split(",")[1] || null;
+  }, []);
+
+  const measureScreenDeltaRatio = useCallback((): number => {
+    const video = screenVideoRef.current;
+    if (!video || video.readyState < 2 || video.videoWidth === 0) return 0;
+
+    if (!screenDeltaCanvasRef.current) {
+      screenDeltaCanvasRef.current = document.createElement("canvas");
+      screenDeltaCanvasRef.current.width = 64;
+      screenDeltaCanvasRef.current.height = 36;
+    }
+    const ctx = screenDeltaCanvasRef.current.getContext("2d", {
+      willReadFrequently: true,
+    });
+    if (!ctx) return 0;
+
+    ctx.drawImage(video, 0, 0, 64, 36);
+    const curr = ctx.getImageData(0, 0, 64, 36).data;
+    const deltaRatio = computeFrameDeltaRatio(
+      prevScreenDeltaFrameRef.current,
+      curr,
+      20
+    );
+    prevScreenDeltaFrameRef.current = new Uint8ClampedArray(curr);
+    return deltaRatio;
+  }, []);
+
+  const analyzeScreenNow = useCallback(
+    async (
+      reason: "screen_started" | "manual_check" | "screen_changed" = "manual_check",
+      options?: { silentExpressionOnly?: boolean }
+    ) => {
+      if (!screenShareActiveRef.current || screenInFlightRef.current) return;
+      const base64 = captureScreenFrameBase64();
+      if (!base64) return;
+
+      lastScreenReactionRef.current = Date.now();
+
+      // When Live voice WS is active and user clicks "Read Screen", let Marin speak aloud directly
+      const ws = wsRef.current;
+      if (
+        reason === "manual_check" &&
+        !options?.silentExpressionOnly &&
+        ws &&
+        ws.readyState === WebSocket.OPEN &&
+        connectionStateRef.current === "connected"
+      ) {
+        setEmotion("curious");
+        ws.send(JSON.stringify({ type: "video", data: base64 }));
+        const modeHint =
+          screenWatchModeRef.current === "coding"
+            ? "[The user asked you to read their code on the shared screen right now. Point out any visible syntax/type/runtime error or logic bug and guide them to the fix in 1-2 clear sentences.]"
+            : screenWatchModeRef.current === "watching"
+            ? "[The user asked for your reaction to the video or movie playing on the shared screen right now. React genuinely with matching energy in 1-2 short sentences!]"
+            : "[The user asked you to read whatever open tab, code, or video is on their shared screen right now. If you see code or errors, guide them to the fix; if you see a video or webpage, react naturally in 1-2 short sentences.]";
+        ws.send(JSON.stringify({ type: "text", text: modeHint }));
+        return;
+      }
+
+      screenInFlightRef.current = true;
+      if (reason === "manual_check") {
+        setIsAnalyzingScreen(true);
+        setEmotion("curious");
+      }
+
+      try {
+        const res = await fetch(apiUrl("/api/vision-react"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            imageBase64: base64,
+            source: "screen",
+            watchMode: screenWatchModeRef.current,
+            reason,
+            userName: settingsRef.current.userName,
+            personality: settingsRef.current.personality,
+            voiceName: settingsRef.current.voiceName,
+            memoryEnabled: settingsRef.current.memoryEnabled,
+            memoryNotes: memoryNotesRef.current,
+            recentHistory: messagesRef.current.slice(-8).map((m) => ({
+              role: m.role,
+              text: m.text,
+            })),
+          }),
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          shouldReact?: boolean;
+          updateExpression?: boolean;
+          reply?: string;
+          emotion?: AvatarEmotion;
+          gesture?: AvatarGesture;
+        };
+
+        if (data.updateExpression || data.shouldReact) {
+          const nextEmotion = data.emotion || "curious";
+          const nextGesture = data.gesture || "curious";
+          triggerGesture(
+            nextGesture,
+            nextEmotion,
+            nextGesture === "hide_face" ? 4200 : 3400
+          );
+        }
+
+        if (!options?.silentExpressionOnly && data.shouldReact && data.reply?.trim()) {
+          const nextEmotion = data.emotion || "happy";
+          setLiveSubtitle(data.reply.trim());
+          onAddMessage({
+            id: `m-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            role: "marin",
+            text: data.reply.trim(),
+            timestamp: Date.now(),
+            emotion: nextEmotion,
+          });
+        }
+      } catch {
+        // non-fatal passive screen poll
+      } finally {
+        screenInFlightRef.current = false;
+        if (isMountedRef.current) {
+          setIsAnalyzingScreen(false);
+        }
+      }
+    },
+    [captureScreenFrameBase64, onAddMessage, triggerGesture]
+  );
+
+  const startScreenShare = useCallback(async (): Promise<boolean> => {
+    setErrorMessage(null);
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      setErrorMessage("Screen & tab sharing is not supported in this browser.");
+      return false;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: {
+          frameRate: { ideal: 2, max: 6 },
+        },
+        audio: false,
+      });
+
+      if (!isMountedRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return false;
+      }
+
+      if (screenStreamRef.current) {
+        screenStreamRef.current.getTracks().forEach((t) => {
+          t.onended = null;
+          t.stop();
+        });
+      }
+
+      screenStreamRef.current = stream;
+      prevScreenDeltaFrameRef.current = null;
+
+      if (!screenVideoRef.current) {
+        const video = document.createElement("video");
+        video.muted = true;
+        video.playsInline = true;
+        screenVideoRef.current = video;
+      }
+      screenVideoRef.current.srcObject = stream;
+      await screenVideoRef.current.play().catch(() => {});
+
+      const [videoTrack] = stream.getVideoTracks();
+      if (videoTrack) {
+        videoTrack.onended = () => {
+          stopScreenShare();
+        };
+      }
+
+      setScreenShareActive(true);
+      onScreenShareStartedRef.current?.();
+
+      if (screenStartTimerRef.current) {
+        window.clearTimeout(screenStartTimerRef.current);
+      }
+      screenStartTimerRef.current = window.setTimeout(() => {
+        screenStartTimerRef.current = null;
+        if (!screenShareActiveRef.current) return;
+        measureScreenDeltaRatio();
+        const base64 = captureScreenFrameBase64();
+        if (!base64) return;
+        lastScreenReactionRef.current = Date.now();
+
+        const ws = wsRef.current;
+        if (
+          ws &&
+          ws.readyState === WebSocket.OPEN &&
+          connectionStateRef.current === "connected"
+        ) {
+          ws.send(JSON.stringify({ type: "video", data: base64 }));
+          ws.send(
+            JSON.stringify({
+              type: "text",
+              text: "[I just shared my desktop or browser tab with you. Glance at what is on screen and react in 1 warm, short sentence!]",
+            })
+          );
+        } else {
+          void analyzeScreenNow("screen_started");
+        }
+      }, 650);
+
+      return true;
+    } catch (err) {
+      if (
+        err instanceof DOMException &&
+        (err.name === "NotAllowedError" || err.name === "AbortError")
+      ) {
+        return false;
+      }
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "Could not start desktop or tab sharing."
+      );
+      stopScreenShare();
+      return false;
+    }
+  }, [analyzeScreenNow, captureScreenFrameBase64, measureScreenDeltaRatio, stopScreenShare]);
+
+  const toggleScreenShare = useCallback(async () => {
+    if (screenShareActiveRef.current) {
+      stopScreenShare();
+    } else {
+      await startScreenShare();
+    }
+  }, [startScreenShare, stopScreenShare]);
+
+  // Real-time Desktop / Tab Watching Loop:
+  // - Streams high-res screen frames to Live WS when connected
+  // - Checks passive deltas for coding mistakes or movie/video expressions
+  useEffect(() => {
+    if (screenIntervalRef.current) {
+      window.clearInterval(screenIntervalRef.current);
+      screenIntervalRef.current = null;
+    }
+    if (!screenShareActive) return;
+
+    screenIntervalRef.current = window.setInterval(() => {
+      const base64 = captureScreenFrameBase64();
+      if (!base64) return;
+
+      const deltaRatio = measureScreenDeltaRatio();
+      const now = Date.now();
+
+      const ws = wsRef.current;
+      const isWsConnected =
+        Boolean(ws) &&
+        ws?.readyState === WebSocket.OPEN &&
+        connectionStateRef.current === "connected";
+
+      if (isWsConnected && ws) {
+        ws.send(JSON.stringify({ type: "video", data: base64 }));
+      }
+
+      if (
+        shouldTriggerPassiveScreenCheck({
+          lastCheckAt: lastScreenReactionRef.current,
+          now,
+          deltaRatio,
+          mode: screenWatchModeRef.current,
+        })
+      ) {
+        void analyzeScreenNow("screen_changed", {
+          silentExpressionOnly: isWsConnected,
+        });
+      }
+    }, 1500);
+
+    return () => {
+      if (screenIntervalRef.current) {
+        window.clearInterval(screenIntervalRef.current);
+        screenIntervalRef.current = null;
+      }
+    };
+  }, [
+    analyzeScreenNow,
+    captureScreenFrameBase64,
+    measureScreenDeltaRatio,
+    screenShareActive,
+  ]);
 
   const sendTextMessage = useCallback(
     async (rawText: string) => {
       const text = rawText.trim();
       if (!text) return;
 
-      const snapshot = cameraActive ? captureCameraFrameBase64() : null;
+      const screenSnapshot = screenShareActiveRef.current
+        ? captureScreenFrameBase64()
+        : null;
+      const cameraSnapshot =
+        !screenSnapshot && cameraActive ? captureCameraFrameBase64() : null;
+      const snapshot = screenSnapshot || cameraSnapshot;
+      const shareSource: "screen" | "camera" | undefined = screenSnapshot
+        ? "screen"
+        : cameraSnapshot
+        ? "camera"
+        : undefined;
+
       onAddMessage({
         id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         role: "user",
         text,
         timestamp: Date.now(),
         hasImage: Boolean(snapshot),
+        shareSource,
       });
 
       const userGesture = detectGestureFromText(text, "user");
@@ -1118,7 +1502,11 @@ export function useMarinLive({
           body: JSON.stringify({
             message: text,
             imageBase64: snapshot || undefined,
+            shareSource,
+            watchMode: screenSnapshot ? screenWatchModeRef.current : undefined,
             userName: settingsRef.current.userName,
+            personality: settingsRef.current.personality,
+            voiceName: settingsRef.current.voiceName,
             memoryEnabled: settingsRef.current.memoryEnabled,
             memoryNotes: memoryNotesRef.current,
             recentHistory: messagesRef.current.slice(-10).map((m) => ({
@@ -1183,6 +1571,7 @@ export function useMarinLive({
     [
       cameraActive,
       captureCameraFrameBase64,
+      captureScreenFrameBase64,
       connectionState,
       onAddMemoryFacts,
       onAddMessage,
@@ -1209,13 +1598,18 @@ export function useMarinLive({
       }
       disconnectLive();
       stopCamera();
+      stopScreenShare();
     };
-  }, [disconnectLive, stopCamera]);
+  }, [disconnectLive, stopCamera, stopScreenShare]);
 
   return {
     connectionState,
     micActive,
     cameraActive,
+    screenShareActive,
+    screenWatchMode,
+    setScreenWatchMode,
+    isAnalyzingScreen,
     facingMode,
     isSpeaking,
     isTypingReply,
@@ -1234,6 +1628,9 @@ export function useMarinLive({
     disconnectLive,
     toggleMicMute,
     toggleCamera,
+    toggleScreenShare,
+    stopScreenShare,
+    analyzeScreenNow,
     flipCamera,
     sendTextMessage,
   };
