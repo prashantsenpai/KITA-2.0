@@ -23,11 +23,11 @@ import {
   Volume2,
 } from "lucide-react";
 import { usePWAInstall } from "../hooks/usePWAInstall";
+import { getCustomBackendUrl } from "../utils/backendUrl";
 import {
-  DEFAULT_HOSTED_BACKEND_URL,
-  isStaticFrontendHost,
-  resolveBackendBaseUrl,
-} from "../utils/backendUrl";
+  resolveDownloadTargetUrl,
+  triggerClientZipDownload,
+} from "../utils/appDownloadZip";
 import type { AvatarEmotion, AvatarGesture } from "../types";
 import heroRoomImg from "../assets/images/cute_marin_hero_room_1797361913814.jpg";
 import devicesImg from "../assets/images/cute_devices_pastel_1797361915128.jpg";
@@ -125,7 +125,6 @@ const HERO_ROOM_IMG = heroRoomImg;
 const DEVICES_IMG = devicesImg;
 const MARIN_PORTRAIT =
   "assets/aistudio/WhatsApp_Image_2026-12-15_at_11.21.12_PM_dede53a9.jpeg";
-const HOSTED_BACKEND_URL = DEFAULT_HOSTED_BACKEND_URL;
 
 const EASE_SOFT: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
@@ -154,44 +153,15 @@ export const ShowcaseLanding: React.FC<ShowcaseLandingProps> = ({
     [activeMoodId]
   );
 
-  const isStaticPagesHost = isStaticFrontendHost();
-  const activeBackendOrigin = resolveBackendBaseUrl();
-
   const shareableBaseUrl = useMemo(() => {
-    if (typeof window !== "undefined") {
-      if (isStaticPagesHost) {
-        return activeBackendOrigin || HOSTED_BACKEND_URL;
-      }
-      const origin = window.location.origin;
-      if (origin.includes("https://ais-dev-")) {
-        return origin.replace("https://ais-dev-", "https://ais-pre-");
-      }
-      return origin;
-    }
-    return HOSTED_BACKEND_URL;
-  }, [activeBackendOrigin, isStaticPagesHost]);
-
-  const downloadApiOrigin = activeBackendOrigin || (isStaticPagesHost ? HOSTED_BACKEND_URL : "");
+    return resolveDownloadTargetUrl({
+      customBackendUrl: getCustomBackendUrl(),
+    });
+  }, []);
 
   const isPrivatePreviewOrigin =
     typeof window !== "undefined" &&
     window.location.origin.includes("https://ais-dev-");
-
-  const windowsZipUrl = useMemo(
-    () =>
-      `${downloadApiOrigin}/api/download/windows-app.zip?appUrl=${encodeURIComponent(
-        shareableBaseUrl
-      )}`,
-    [downloadApiOrigin, shareableBaseUrl]
-  );
-
-  const androidZipUrl = useMemo(
-    () =>
-      `${downloadApiOrigin}/api/download/android-project.zip?appUrl=${encodeURIComponent(
-        shareableBaseUrl
-      )}`,
-    [downloadApiOrigin, shareableBaseUrl]
-  );
 
   const scrollToSection = (
     e: React.MouseEvent<HTMLAnchorElement>,
@@ -204,32 +174,23 @@ export const ShowcaseLanding: React.FC<ShowcaseLandingProps> = ({
     }
   };
 
-  const handleZipDownload = async (
-    e: React.MouseEvent<HTMLAnchorElement>,
-    url: string,
-    filename: string,
-    key: string
-  ) => {
-    e.preventDefault();
-    setDownloadingKey(key);
+  const handleZipDownload = (platform: "windows" | "android") => {
+    setDownloadingKey(platform);
     setInstallFeedback(null);
     try {
-      const res = await fetch(url);
-      if (!res.ok) {
-        throw new Error(`Download failed (${res.status})`);
-      }
-      const blob = await res.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = blobUrl;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
-      setInstallFeedback(`Downloaded ${filename}.`);
+      const targetAppUrl = resolveDownloadTargetUrl({
+        customBackendUrl: getCustomBackendUrl(),
+      });
+      const { filename } = triggerClientZipDownload(platform, targetAppUrl);
+      setInstallFeedback(
+        platform === "windows"
+          ? `Downloaded ${filename}! Extract it and double-click Launch-Kita-Windows.bat.`
+          : `Downloaded ${filename}! Unzip and open Kita-Marin-Android in Android Studio to build your APK.`
+      );
     } catch {
-      window.location.assign(url);
+      setInstallFeedback(
+        "Could not generate ZIP archive in this browser. Try Install App instead."
+      );
     } finally {
       setDownloadingKey(null);
     }
@@ -414,17 +375,9 @@ export const ShowcaseLanding: React.FC<ShowcaseLandingProps> = ({
               transition={{ duration: 0.6, delay: 0.3 }}
               className="mt-6 flex flex-wrap items-center gap-5 text-xs font-medium text-[#6B535E]"
             >
-              <a
-                href={windowsZipUrl}
-                download="Kita-Marin-Windows-App.zip"
-                onClick={(e) =>
-                  handleZipDownload(
-                    e,
-                    windowsZipUrl,
-                    "Kita-Marin-Windows-App.zip",
-                    "windows"
-                  )
-                }
+              <button
+                type="button"
+                onClick={() => handleZipDownload("windows")}
                 className="inline-flex items-center gap-1.5 hover:text-[#E11D48] transition-colors whitespace-nowrap"
               >
                 <Laptop className="w-4 h-4 text-[#E11D48]" />
@@ -433,21 +386,13 @@ export const ShowcaseLanding: React.FC<ShowcaseLandingProps> = ({
                     ? "Downloading Windows..."
                     : "Windows Launcher (.zip)"}
                 </span>
-              </a>
+              </button>
               <span aria-hidden="true" className="text-rose-300">
                 ·
               </span>
-              <a
-                href={androidZipUrl}
-                download="Kita-Marin-Android-APK-Studio.zip"
-                onClick={(e) =>
-                  handleZipDownload(
-                    e,
-                    androidZipUrl,
-                    "Kita-Marin-Android-APK-Studio.zip",
-                    "android"
-                  )
-                }
+              <button
+                type="button"
+                onClick={() => handleZipDownload("android")}
                 className="inline-flex items-center gap-1.5 hover:text-[#E11D48] transition-colors whitespace-nowrap"
               >
                 <Smartphone className="w-4 h-4 text-[#E11D48]" />
@@ -456,7 +401,7 @@ export const ShowcaseLanding: React.FC<ShowcaseLandingProps> = ({
                     ? "Downloading Android..."
                     : "Android APK Studio (.zip)"}
                 </span>
-              </a>
+              </button>
             </motion.div>
           </div>
 
@@ -844,17 +789,9 @@ export const ShowcaseLanding: React.FC<ShowcaseLandingProps> = ({
                       </p>
 
                       <div className="mt-5 flex flex-wrap items-center gap-3">
-                        <a
-                          href={windowsZipUrl}
-                          download="Kita-Marin-Windows-App.zip"
-                          onClick={(e) =>
-                            handleZipDownload(
-                              e,
-                              windowsZipUrl,
-                              "Kita-Marin-Windows-App.zip",
-                              "windows"
-                            )
-                          }
+                        <button
+                          type="button"
+                          onClick={() => handleZipDownload("windows")}
                           className="min-h-[46px] px-5 py-2.5 rounded-2xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-sm font-semibold shadow-sm transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-2"
                         >
                           <Download className="w-4 h-4" />
@@ -863,7 +800,7 @@ export const ShowcaseLanding: React.FC<ShowcaseLandingProps> = ({
                               ? "Preparing ZIP..."
                               : "Download for Windows (.zip)"}
                           </span>
-                        </a>
+                        </button>
 
                         <button
                           type="button"
@@ -892,17 +829,9 @@ export const ShowcaseLanding: React.FC<ShowcaseLandingProps> = ({
                       </p>
 
                       <div className="mt-5 flex flex-wrap items-center gap-3">
-                        <a
-                          href={androidZipUrl}
-                          download="Kita-Marin-Android-APK-Studio.zip"
-                          onClick={(e) =>
-                            handleZipDownload(
-                              e,
-                              androidZipUrl,
-                              "Kita-Marin-Android-APK-Studio.zip",
-                              "android"
-                            )
-                          }
+                        <button
+                          type="button"
+                          onClick={() => handleZipDownload("android")}
                           className="min-h-[46px] px-5 py-2.5 rounded-2xl bg-[#E11D48] hover:bg-[#BE123C] text-white text-sm font-semibold shadow-sm transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-2"
                         >
                           <Download className="w-4 h-4" />
@@ -911,7 +840,7 @@ export const ShowcaseLanding: React.FC<ShowcaseLandingProps> = ({
                               ? "Preparing ZIP..."
                               : "Download Android APK Kit (.zip)"}
                           </span>
-                        </a>
+                        </button>
 
                         <button
                           type="button"
